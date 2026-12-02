@@ -646,6 +646,7 @@ def patch_universe(source: str) -> str:
     return updated
 
 def patch_calm_market_and_entry_diagnostics(source: str) -> str:
+    # This transformer is re-applied from the encrypted source on every release build.
     """Add BTC's closed-daily calm-market gate and auditable entry decisions."""
     calm_helper = '''def evaluate_calm_market_filter(
     daily_candles: list[Candle],
