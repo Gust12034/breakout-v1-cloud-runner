@@ -384,6 +384,32 @@ assert.ok(statusText.includes('ریسک تنظیمی هر پوزیشن: 3%'));
 assert.ok(statusText.includes('بودجه مارجین: 65%'));
 assert.ok(statusText.includes('سقف اهرم صرافی: 5x'));
 
+const telegramCountBeforeSuppressedReport = telegramRequests.length;
+const eventRowsBeforeSuppressedReport = eventsSheet.getLastRow();
+context.executeTelegramCommand_('/notify all off');
+const suppressedResponse = context.handleReport_({
+  events: [
+    { kind: 'fatal_error', message: 'Persist this alert without Telegram delivery', payload: { code: 'test' } },
+    { kind: 'run_end', message: 'RUN FINISHED', payload: { status: 'success' } }
+  ],
+  strategy_state: { symbols: {} },
+  snapshot: {
+    run_status: 'success',
+    run_mode: 'four_hour_analysis_and_execution',
+    run_started_at: '2026-11-26 10:10:00 UTC',
+    run_finished_at: '2026-11-26 10:10:05 UTC',
+    trading_enabled: false,
+    bot_trading_enabled_configured: false
+  }
+});
+const suppressedData = JSON.parse(suppressedResponse.content);
+assert.equal(suppressedData.notification_status, 'skipped');
+assert.equal(suppressedData.notifications_attempted, 0);
+assert.equal(suppressedData.events_saved, 2);
+assert.equal(eventsSheet.getLastRow() - eventRowsBeforeSuppressedReport, 2, 'notification preferences must never suppress event persistence');
+assert.equal(telegramRequests.length, telegramCountBeforeSuppressedReport, 'all-off must not call Telegram');
+context.executeTelegramCommand_('/notify all on');
+
 const beforeOverflow = eventsSheet.getLastRow();
 assert.throws(
   () => context.handleReport_({
@@ -412,7 +438,7 @@ console.log('PASS: existing position updates use bounded sheet reads and one wri
 console.log('PASS: Telegram delivery failure is recorded for the final workflow verifier');
 console.log('PASS: report-delivery telemetry is stored in BotState snapshot');
 console.log('PASS: Telegram notifications can be toggled by group and preference state persists');
-console.log('PASS: Telegram notification filters do not affect Events sheet persistence');
+console.log('PASS: Telegram all-off skips delivery but still persists report events');
 console.log('PASS: Position Monitor cannot overwrite the last Bot order-entry status');
 console.log('PASS: /status distinguishes GitHub Bot setting from the last Bot execution');
 console.log('PASS: /status reports effective configurable portfolio limits');
