@@ -29,8 +29,7 @@ const NOTIFICATION_GROUPS = {
     kinds: [
       'signal_dry_run', 'portfolio_entry_blocked', 'order_skipped_min_qty',
       'order_skipped_dynamic_leverage', 'order_skipped_invalid_portfolio_equity',
-      'no_entry_signal', 'entry_bar_already_processed', 'stale_signal_window',
-      'entries_paused', 'entry_decision_summary'
+      'entry_decision_summary'
     ]
   },
   summary: {
