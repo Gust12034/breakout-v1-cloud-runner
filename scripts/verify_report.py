@@ -161,10 +161,17 @@ def main() -> int:
             issues.append("persisted event count does not match received event count")
         if as_int(report.get("run_end_events_received")) < 1 or as_int(report.get("run_end_events_saved")) < 1:
             issues.append("run_end event was not confirmed in the saved report")
-        if as_int(report.get("notifications_attempted")) < 1:
-            issues.append("no Telegram report notification was attempted")
-        if as_int(report.get("notification_errors")) != 0 or report.get("notification_status") != "sent":
-            issues.append("Telegram notification did not complete successfully")
+        attempted = as_int(report.get("notifications_attempted"))
+        notification_errors = as_int(report.get("notification_errors"))
+        notification_status = str(report.get("notification_status") or "missing")
+        if attempted < 0 or notification_errors < 0:
+            issues.append("Telegram delivery telemetry contains invalid counters")
+        elif notification_errors != 0:
+            issues.append("Telegram notification delivery reported one or more errors")
+        elif attempted == 0 and notification_status != "skipped":
+            issues.append("Telegram notification was neither sent nor explicitly skipped by notification preferences")
+        elif attempted > 0 and notification_status != "sent":
+            issues.append("Telegram notification was attempted but did not complete successfully")
 
     runner_exit = as_int(os.environ.get("RUNNER_EXIT_CODE", "999"))
     print("[VERIFY] runner_exit_code=" + str(runner_exit))
