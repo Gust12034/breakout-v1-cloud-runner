@@ -796,7 +796,7 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
         }
         if calm_market_filter_enabled:
             try:
-                btc_daily_raw = data_client.get_klines("BTCUSDT", "D", 100)
+                btc_daily_raw = client.get_klines("BTCUSDT", "D", 100)
                 btc_daily_closed = closed_candles(btc_daily_raw, ONE_DAY_MS, current_ms)
                 calm_market_filter = evaluate_calm_market_filter(btc_daily_closed)
             except Exception as exc:
