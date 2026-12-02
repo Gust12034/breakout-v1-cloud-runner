@@ -4,6 +4,44 @@
  */
 const APP_NAME = 'Breakout V1 Dynamic';
 const QUIET_EVENT_KINDS = { position_snapshot: true, warmup: true };
+const TELEGRAM_NOTIFICATION_PREFS_KEY = 'TELEGRAM_NOTIFICATION_PREFERENCES_JSON';
+const NOTIFICATION_GROUPS = {
+  critical: {
+    label: 'هشدارهای خطا و ایمنی',
+    kinds: [
+      'fatal_error', 'entry_execution_uncertain', 'top_coins_scan_failed',
+      'demo_execution_universe_unavailable', 'demo_execution_universe_empty',
+      'symbol_error', 'portfolio_risk_unknown', 'pending_order_preflight_failed',
+      'entry_protection_failed', 'order_unconfirmed', 'entry_gap_immediate_close',
+      'recovery_flattened_unprotected', 'calm_market_filter_unavailable'
+    ]
+  },
+  trades: {
+    label: 'بازشدن، بازیابی و بسته‌شدن پوزیشن',
+    kinds: ['position_open', 'position_recovered', 'position_closed']
+  },
+  market: {
+    label: 'گزارش تحلیل بازار و فیلتر بازار آرام',
+    kinds: ['top_coins_market_scan', 'calm_market_filter_passed', 'calm_market_filter_blocked']
+  },
+  execution: {
+    label: 'سیگنال‌ها و دلایل رد/توقف ورود',
+    kinds: [
+      'signal_dry_run', 'portfolio_entry_blocked', 'order_skipped_min_qty',
+      'order_skipped_dynamic_leverage', 'order_skipped_invalid_portfolio_equity',
+      'no_entry_signal', 'entry_bar_already_processed', 'stale_signal_window',
+      'entries_paused', 'entry_decision_summary'
+    ]
+  },
+  summary: {
+    label: 'خلاصه عملکرد Bot و پایش پوزیشن',
+    kinds: ['portfolio_run_summary', 'position_monitor_summary']
+  },
+  lifecycle: {
+    label: 'شروع و پایان اجرا',
+    kinds: ['run_start', 'runner_booting', 'run_end']
+  }
+};
 const MAX_REPORT_EVENTS = 2000;
 const REPORT_EVENT_BATCH_SIZE = 250;
 const MAX_CELL_JSON_CHARS = 40000;
@@ -412,6 +450,55 @@ function errorType_(err) {
   return String(err && err.name ? err.name : 'Error').replace(/[^A-Za-z0-9_]/g, '').slice(0, 80) || 'Error';
 }
 
+function getNotificationPreferences_() {
+  const defaults = {};
+  Object.keys(NOTIFICATION_GROUPS).forEach(key => defaults[key] = true);
+  const raw = scriptProps_().getProperty(TELEGRAM_NOTIFICATION_PREFS_KEY);
+  if (!raw) return defaults;
+  const stored = safeJsonParse_(raw, {});
+  const result = Object.assign({}, defaults);
+  Object.keys(NOTIFICATION_GROUPS).forEach(key => {
+    if (typeof stored[key] === 'boolean') result[key] = stored[key];
+  });
+  return result;
+}
+
+function setNotificationPreferences_(preferences) {
+  const current = getNotificationPreferences_();
+  Object.keys(NOTIFICATION_GROUPS).forEach(key => {
+    if (typeof preferences[key] === 'boolean') current[key] = preferences[key];
+  });
+  scriptProps_().setProperty(TELEGRAM_NOTIFICATION_PREFS_KEY, JSON.stringify(current));
+  return current;
+}
+
+function renderNotificationPreferences_() {
+  const preferences = getNotificationPreferences_();
+  const lines = [
+    '📢 تنظیم اعلان‌های Breakout V1 Dynamic',
+    '',
+    'روشن/خاموش‌کردن هر گروه فقط ارسال Telegram را تغییر می‌دهد؛ همهٔ رویدادها همچنان در Google Sheets ذخیره می‌شوند.',
+    ''
+  ];
+  Object.keys(NOTIFICATION_GROUPS).forEach(key => {
+    lines.push((preferences[key] ? '✅' : '⛔') + ' ' + key + ' — ' + NOTIFICATION_GROUPS[key].label);
+    lines.push('   /notify ' + key + ' ' + (preferences[key] ? 'off' : 'on'));
+  });
+  lines.push('');
+  lines.push('/notify all off — خاموش‌کردن همهٔ اعلان‌ها');
+  lines.push('/notify all on — روشن‌کردن همهٔ اعلان‌ها');
+  return lines.join('\n');
+}
+
+function notificationGroupForEvent_(kind) {
+  const name = String(kind || '');
+  const keys = Object.keys(NOTIFICATION_GROUPS);
+  for (let i = 0; i < keys.length; i++) {
+    if (NOTIFICATION_GROUPS[keys[i]].kinds.indexOf(name) >= 0) return keys[i];
+  }
+  return '';
+}
+
 function buildReportNotification_(events) {
   const priority = {
     fatal_error: 0,
@@ -419,30 +506,53 @@ function buildReportNotification_(events) {
     top_coins_scan_failed: 0,
     demo_execution_universe_unavailable: 0,
     demo_execution_universe_empty: 0,
+    calm_market_filter_unavailable: 0,
     symbol_error: 1,
     portfolio_risk_unknown: 1,
     pending_order_preflight_failed: 1,
     entry_protection_failed: 1,
+    order_unconfirmed: 1,
+    recovery_flattened_unprotected: 1,
+    entry_gap_immediate_close: 1,
     position_open: 2,
+    position_recovered: 2,
     position_closed: 2,
     top_coins_market_scan: 3,
+    calm_market_filter_passed: 3,
+    calm_market_filter_blocked: 3,
+    no_entry_signal: 3,
+    entry_bar_already_processed: 3,
+    portfolio_entry_blocked: 3,
+    signal_dry_run: 3,
+    order_skipped_min_qty: 3,
+    order_skipped_dynamic_leverage: 3,
+    order_skipped_invalid_portfolio_equity: 3,
+    entry_decision_summary: 3,
+    stale_signal_window: 3,
+    entries_paused: 3,
     portfolio_run_summary: 4,
     position_monitor_summary: 4,
     run_start: 5,
     runner_booting: 6,
     run_end: 7
   };
+  const preferences = getNotificationPreferences_();
   const indexed = (Array.isArray(events) ? events : [])
     .map((evt, index) => ({ evt: evt || {}, index: index }))
-    .filter(item => Object.prototype.hasOwnProperty.call(priority, String(item.evt.kind || '')))
+    .filter(item => {
+      const kind = String(item.evt.kind || '');
+      const group = notificationGroupForEvent_(kind);
+      return Object.prototype.hasOwnProperty.call(priority, kind) &&
+        group && preferences[group] === true;
+    })
     .sort((a, b) => priority[String(a.evt.kind || '')] - priority[String(b.evt.kind || '')] || a.index - b.index);
   if (!indexed.length) return '';
 
-  // Always preserve the latest run_end, even when higher-priority alerts exist.
+  // Always preserve the latest run_end when lifecycle notifications are enabled.
   const runEnd = indexed.filter(item => String(item.evt.kind || '') === 'run_end').slice(-1)[0] || null;
   const chosen = indexed
     .filter(item => String(item.evt.kind || '') !== 'run_end')
-    .slice(0, 5);
+    .slice(0, 7);
   if (runEnd) chosen.push(runEnd);
   chosen.sort((a, b) => a.index - b.index);
 
@@ -453,7 +563,7 @@ function buildReportNotification_(events) {
     lines.push('\n' + message);
   });
   const hasRunStart = indexed.some(item => String(item.evt.kind || '') === 'run_start');
-  if (!runEnd && !hasRunStart) {
+  if (!runEnd && !hasRunStart && preferences.lifecycle) {
     lines.push('\n⚠️ رویداد run_end در این گزارش وجود ندارد؛ وضعیت نهایی اجرا تأیید نشده است.');
   }
   if (indexed.length > chosen.length) {
@@ -845,10 +955,31 @@ function executeTelegramCommand_(raw) {
   const command = String(parts[0] || '').split('@')[0].toLowerCase();
   const args = parts.slice(1);
   if (command === '/start' || command === '/help') {
-    return '🤖 کنترل Breakout V1 Dynamic\n\n/status — آخرین وضعیت ذخیره‌شده\n/positions — پوزیشن‌های باز ثبت‌شده\n/trades [تعداد] — معاملات بسته‌شده\n/trades page [شماره] — صفحه تاریخچه\n/events [تعداد] — رویدادهای اخیر\n/events page [شماره] — صفحه رویدادها\n/pause — توقف ورودهای جدید در اجرای بعدی\n/resume — فعال‌کردن ورودهای جدید\n\nاین فرمان‌ها فقط از داده‌های ذخیره‌شده در Google Sheets استفاده می‌کنند و برای پاسخ‌دادن صرافی را query نمی‌کنند.';
+    return '🤖 کنترل Breakout V1 Dynamic\n\n/status — آخرین وضعیت ذخیره‌شده\n/positions — پوزیشن‌های باز ثبت‌شده\n/trades [تعداد] — معاملات بسته‌شده\n/trades page [شماره] — صفحه تاریخچه\n/events [تعداد] — رویدادهای اخیر\n/events page [شماره] — صفحه رویدادها\n/notifications — نمایش تنظیمات اعلان‌ها\n/notify <گروه> on|off — روشن/خاموش‌کردن یک گروه اعلان\n/notify all on|off — روشن/خاموش‌کردن همهٔ اعلان‌ها\n/pause — توقف ورودهای جدید\n/resume — فعال‌کردن ورودهای جدید\n\nگروه‌ها: critical, trades, market, execution, summary, lifecycle';
   }
   if (command === '/status') {
     return buildStatusMessage_(getBotState_());
+  }
+  if (command === '/notifications' || command === '/notify' && !args.length) {
+    return renderNotificationPreferences_();
+  }
+  if (command === '/notify') {
+    const group = String(args[0] || '').toLowerCase();
+    const requested = String(args[1] || '').toLowerCase();
+    if (!['on', 'off'].includes(requested) || !group) {
+      return 'فرمت فرمان: /notify <critical|trades|market|execution|summary|lifecycle|all> on|off';
+    }
+    const enabled = requested === 'on';
+    const preferences = getNotificationPreferences_();
+    if (group === 'all') {
+      Object.keys(NOTIFICATION_GROUPS).forEach(key => preferences[key] = enabled);
+    } else if (Object.prototype.hasOwnProperty.call(NOTIFICATION_GROUPS, group)) {
+      preferences[group] = enabled;
+    } else {
+      return 'گروه ناشناخته است. از /notifications برای دیدن گروه‌های مجاز استفاده کن.';
+    }
+    setNotificationPreferences_(preferences);
+    return 'تنظیم اعلان‌ها ذخیره شد.\n\n' + renderNotificationPreferences_();
   }
   if (command === '/positions') {
     const rows = sheetRowsAsObjects_(getSheet_('Positions', POSITION_HEADERS), POSITION_HEADERS)
