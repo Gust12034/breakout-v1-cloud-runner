@@ -12,6 +12,7 @@ on:
 permissions:
   contents: write
 
+# Rebuild from the checked-in encrypted bundle; no plaintext source is committed.
 concurrency:
   group: breakout-v1d-encrypted-runtime-rebuild
   cancel-in-progress: false
