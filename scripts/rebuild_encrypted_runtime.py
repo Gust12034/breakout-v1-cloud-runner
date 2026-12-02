@@ -672,7 +672,7 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
     if adx_value is None:
         return {"enabled": True, "ready": False, "allowed": False,
                 "reason": "btc_daily_adx_not_ready", "daily_bar_start_ms": int(latest.start_ms)}
-    return_30d_pct = (float(latest.close) / float(reference.close) - 1.0) * 100.0
+    return_30d_pct = round((float(latest.close) / float(reference.close) - 1.0) * 100.0, 10)
     abs_return_30d_pct = abs(return_30d_pct)
     adx_ok = adx_value < float(max_adx)
     return_ok = abs_return_30d_pct <= float(max_abs_return_30d_pct)
