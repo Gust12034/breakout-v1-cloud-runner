@@ -1342,13 +1342,18 @@ class ControlPlanePayloadTests(unittest.TestCase):
         self.assertEqual(result[0]["payload"], {"status": "success"})
         self.assertEqual(result[0]["message"], "done")
 """
-    if "class ControlPlanePayloadTests" not in source:
-        anchor = "\n\nif __name__ == '__main__':"
-        if anchor not in source:
-            anchor = '\n\nif __name__ == "__main__":'
-        if anchor not in source:
-            raise RuntimeError("Market-scan test insertion anchor not found.")
-        source = source.replace(anchor, test_block + anchor, 1)
+    if "class CalmMarketFilterTests" not in source:
+        control_class = "class ControlPlanePayloadTests(unittest.TestCase):"
+        calm_block = test_block.split(control_class, 1)[0]
+        if control_class in source:
+            source = source.replace(control_class, calm_block + control_class, 1)
+        else:
+            anchor = "\n\nif __name__ == '__main__':"
+            if anchor not in source:
+                anchor = '\n\nif __name__ == "__main__":'
+            if anchor not in source:
+                raise RuntimeError("Market-scan test insertion anchor not found.")
+            source = source.replace(anchor, test_block + anchor, 1)
     compile(source, "tests/test_market_scan.py", "exec")
     return source
 
