@@ -190,6 +190,38 @@ assert.ok(notification.includes('\nSTART'), 'startup notification should contain
 assert.ok(!notification.includes('\\nSTART'), 'startup notification must not contain literal backslash-n');
 assert.ok(!notification.includes('وضعیت نهایی اجرا تأیید نشده'), 'startup notification must not falsely claim that the run failed to finish');
 
+const initialNotificationPreferences = context.getNotificationPreferences_();
+assert.deepEqual(
+  Object.keys(initialNotificationPreferences).sort(),
+  ['critical', 'execution', 'lifecycle', 'market', 'summary', 'trades'].sort()
+);
+assert.ok(Object.values(initialNotificationPreferences).every(value => value === true));
+
+const marketOffReply = context.executeTelegramCommand_('/notify market off');
+assert.ok(marketOffReply.includes('تنظیم اعلان‌ها ذخیره شد'));
+assert.equal(context.getNotificationPreferences_().market, false);
+const preferenceFilteredMessage = context.buildReportNotification_([
+  { kind: 'top_coins_market_scan', message: 'MARKET SHOULD BE HIDDEN' },
+  { kind: 'position_open', message: 'TRADE SHOULD BE SHOWN' },
+  { kind: 'fatal_error', message: 'CRITICAL SHOULD BE SHOWN' }
+]);
+assert.ok(!preferenceFilteredMessage.includes('MARKET SHOULD BE HIDDEN'));
+assert.ok(preferenceFilteredMessage.includes('TRADE SHOULD BE SHOWN'));
+assert.ok(preferenceFilteredMessage.includes('CRITICAL SHOULD BE SHOWN'));
+context.executeTelegramCommand_('/notify market on');
+assert.equal(context.getNotificationPreferences_().market, true);
+
+context.executeTelegramCommand_('/notify all off');
+assert.ok(Object.values(context.getNotificationPreferences_()).every(value => value === false));
+assert.equal(
+  context.buildReportNotification_([{ kind: 'fatal_error', message: 'HIDDEN AFTER ALL OFF' }]),
+  '',
+  'all-off must suppress Telegram report delivery while event persistence remains independent'
+);
+context.executeTelegramCommand_('/notify all on');
+assert.ok(Object.values(context.getNotificationPreferences_()).every(value => value === true));
+assert.ok(context.executeTelegramCommand_('/notifications').includes('/notify critical off'));
+
 const events = [];
 for (let i = 0; i < 125; i += 1) {
   events.push({ kind: 'warmup', message: 'warmup-' + i, payload: { symbol: 'COIN' + i } });
@@ -379,6 +411,8 @@ console.log('PASS: batched position lifecycle update (open -> update -> closed)'
 console.log('PASS: existing position updates use bounded sheet reads and one write');
 console.log('PASS: Telegram delivery failure is recorded for the final workflow verifier');
 console.log('PASS: report-delivery telemetry is stored in BotState snapshot');
+console.log('PASS: Telegram notifications can be toggled by group and preference state persists');
+console.log('PASS: Telegram notification filters do not affect Events sheet persistence');
 console.log('PASS: Position Monitor cannot overwrite the last Bot order-entry status');
 console.log('PASS: /status distinguishes GitHub Bot setting from the last Bot execution');
 console.log('PASS: /status reports effective configurable portfolio limits');
