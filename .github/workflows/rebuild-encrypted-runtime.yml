@@ -68,6 +68,10 @@ jobs:
           if git diff --cached --quiet; then
             echo "Encrypted payload already has the requested limits; no commit required."
           else
-            git commit -m "Update encrypted runtime limits to 7 positions and 4 entries"
-            git push
+            git commit -m "Update encrypted runtime: calm-market filter and entry diagnostics"
+            # Other source/documentation commits may land while the encrypted bundle is rebuilt.
+            # Rebase the payload-only commit onto the latest main before pushing; never force-push.
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
           fi
