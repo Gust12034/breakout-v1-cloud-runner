@@ -645,6 +645,336 @@ def patch_universe(source: str) -> str:
     compile(updated, "universe.py", "exec")
     return updated
 
+def patch_calm_market_and_entry_diagnostics(source: str) -> str:
+    """Add BTC's closed-daily calm-market gate and auditable entry decisions."""
+    calm_helper = '''def evaluate_calm_market_filter(
+    daily_candles: list[Candle],
+    max_adx: float = 25.0,
+    max_abs_return_30d_pct: float = 10.0,
+    di_len: int = 14,
+    smoothing: int = 14,
+) -> dict[str, Any]:
+    """Evaluate BTC ADX and 30-day return from completed daily candles only."""
+    required = max(31, int(di_len) + int(smoothing) + 2)
+    if len(daily_candles) < required:
+        return {"enabled": True, "ready": False, "allowed": False,
+                "reason": "not_enough_closed_daily_candles",
+                "required_daily_candles": required, "available_daily_candles": len(daily_candles)}
+    latest = daily_candles[-1]
+    reference = daily_candles[-31]
+    if latest.close <= 0 or reference.close <= 0:
+        return {"enabled": True, "ready": False, "allowed": False,
+                "reason": "invalid_btc_daily_close", "daily_bar_start_ms": int(latest.start_ms)}
+    adx_series = adx_values(daily_candles, int(di_len), int(smoothing))
+    adx_value = next((float(value) for value in reversed(adx_series)
+                      if value is not None and isfinite(float(value))), None)
+    if adx_value is None:
+        return {"enabled": True, "ready": False, "allowed": False,
+                "reason": "btc_daily_adx_not_ready", "daily_bar_start_ms": int(latest.start_ms)}
+    return_30d_pct = (float(latest.close) / float(reference.close) - 1.0) * 100.0
+    abs_return_30d_pct = abs(return_30d_pct)
+    adx_ok = adx_value < float(max_adx)
+    return_ok = abs_return_30d_pct <= float(max_abs_return_30d_pct)
+    reasons = []
+    if not adx_ok:
+        reasons.append("btc_daily_adx_not_below_25")
+    if not return_ok:
+        reasons.append("btc_abs_return_30d_above_10pct")
+    return {
+        "enabled": True, "ready": True, "allowed": bool(adx_ok and return_ok),
+        "reason": "calm_market" if adx_ok and return_ok else ";".join(reasons),
+        "daily_bar_start_ms": int(latest.start_ms),
+        "daily_bar_close_ms": int(latest.start_ms + ONE_DAY_MS),
+        "daily_bar_close": float(latest.close),
+        "reference_30d_bar_start_ms": int(reference.start_ms),
+        "reference_30d_close": float(reference.close),
+        "btc_daily_adx_14": adx_value,
+        "btc_return_30d_pct": return_30d_pct,
+        "btc_abs_return_30d_pct": abs_return_30d_pct,
+        "max_adx_exclusive": float(max_adx),
+        "max_abs_return_30d_pct_inclusive": float(max_abs_return_30d_pct),
+        "adx_ok": bool(adx_ok), "return_30d_ok": bool(return_ok),
+    }
+
+
+'''
+    if "def evaluate_calm_market_filter(" not in source:
+        marker = "def calc_qty("
+        if marker not in source:
+            raise RuntimeError("Calm-market helper insertion anchor not found.")
+        source = source.replace(marker, calm_helper + marker, 1)
+
+    base_old = '''            "symbol": symbol, "market_cap_usd": coin.get("market_cap_usd"),
+        }'''
+    base_new = '''            "symbol": symbol, "market_cap_usd": coin.get("market_cap_usd"),
+            "trade_eligible": bool(coin.get("trade_eligible", False)),
+            "execution_symbol": coin.get("execution_symbol"),
+        }'''
+    if base_old in source:
+        source = source.replace(base_old, base_new, 1)
+    elif '"trade_eligible": bool(coin.get("trade_eligible", False))' not in source:
+        raise RuntimeError("Scan result Demo-eligibility anchor not found.")
+
+    old_signal = '''    signals = [row for row in results if row.get("analysis_status") == "ready" and row.get("side")]
+    signals.sort(key=lambda row: (row.get("rank") or 999999, row.get("symbol") or ""))
+    analyzed_ok = sum(1 for row in results if row.get("analysis_status") == "ready")'''
+    new_signal = '''    signals = [row for row in results if row.get("analysis_status") == "ready" and row.get("side")]
+    signals.sort(key=lambda row: (row.get("rank") or 999999, row.get("symbol") or ""))
+    demo_eligible_signals = [row for row in signals if row.get("trade_eligible") and row.get("execution_symbol")]
+    non_demo_signals = [row for row in signals if not (row.get("trade_eligible") and row.get("execution_symbol"))]
+    analyzed_ok = sum(1 for row in results if row.get("analysis_status") == "ready")'''
+    if old_signal in source:
+        source = source.replace(old_signal, new_signal, 1)
+    elif "demo_eligible_signals = [row for row in signals" not in source:
+        raise RuntimeError("Scan signal-classification anchor not found.")
+
+    old_return = '''        "complete": complete,
+        "completed_at": iso_utc(current_ms),
+        "signals": signals,
+        "errors": errors,'''
+    new_return = '''        "complete": complete,
+        "completed_at": iso_utc(current_ms),
+        "signals": signals,
+        "raw_signal_count": len(signals),
+        "demo_eligible_signals": demo_eligible_signals,
+        "demo_eligible_signal_count": len(demo_eligible_signals),
+        "non_demo_signal_count": len(non_demo_signals),
+        "non_demo_signals": non_demo_signals,
+        "errors": errors,'''
+    if old_return in source:
+        source = source.replace(old_return, new_return, 1)
+    elif '"demo_eligible_signal_count": len(demo_eligible_signals)' not in source:
+        raise RuntimeError("Scan result signal-count anchor not found.")
+
+    old_lines = '''                signal_lines = [
+                    f"#{row['rank']} {row['symbol']} {row['side']} @ {row['close']:g}"
+                    for row in signal_rows[:12]
+                ]'''
+    new_lines = '''                signal_lines = [
+                    f"#{row['rank']} {row['symbol']} {row['side']} @ {row['close']:g} "
+                    + ("✅ Demo" if row.get("trade_eligible") and row.get("execution_symbol") else "⛔ خارج از فهرست Demo")
+                    for row in signal_rows[:12]
+                ]'''
+    if old_lines in source:
+        source = source.replace(old_lines, new_lines, 1)
+    elif '"⛔ خارج از فهرست Demo"' not in source:
+        raise RuntimeError("Signal display labels anchor not found.")
+
+    old_scan_message = '''                    f"سیگنال‌های ورود قابل‌بررسی: {len(signal_rows)}\\\\n"
+                    + ("\\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
+    new_scan_message = '''                    f"سیگنال خام تکنیکال: {len(signal_rows)}\\\\n"
+                    f"از این تعداد، واجد شرایط Demo: {market_scan.get('demo_eligible_signal_count', 0)}\\\\n"
+                    + ("\\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
+    if old_scan_message in source:
+        source = source.replace(old_scan_message, new_scan_message, 1)
+    elif "سیگنال خام تکنیکال:" not in source:
+        raise RuntimeError("Scan Telegram message-count anchor not found.")
+
+    old_event_signals = '''                        "signals": market_scan["signals"][:20],
+                        "errors": market_scan["errors"][:20],'''
+    new_event_signals = '''                        "signals": market_scan["signals"][:20],
+                        "demo_eligible_signals": market_scan.get("demo_eligible_signals", [])[:20],
+                        "raw_signal_count": market_scan.get("raw_signal_count", len(market_scan["signals"])),
+                        "demo_eligible_signal_count": market_scan.get("demo_eligible_signal_count", 0),
+                        "non_demo_signal_count": market_scan.get("non_demo_signal_count", 0),
+                        "errors": market_scan["errors"][:20],'''
+    if old_event_signals in source:
+        source = source.replace(old_event_signals, new_event_signals, 1)
+    elif '"demo_eligible_signal_count": market_scan.get("demo_eligible_signal_count", 0)' not in source:
+        raise RuntimeError("Scan event signal-count anchor not found.")
+
+    current_anchor = '''        current_ms = now_ms()
+        market_scan: Optional[dict[str, Any]] = None'''
+    calm_runtime = '''        current_ms = now_ms()
+        calm_market_filter_enabled = read_bool_env("CALM_MARKET_FILTER_ENABLED", default=True)
+        calm_market_filter: dict[str, Any] = {
+            "enabled": calm_market_filter_enabled,
+            "ready": not calm_market_filter_enabled,
+            "allowed": not calm_market_filter_enabled,
+            "reason": "disabled" if not calm_market_filter_enabled else "not_evaluated",
+        }
+        if calm_market_filter_enabled:
+            try:
+                btc_daily_raw = data_client.get_klines("BTCUSDT", "D", 100)
+                btc_daily_closed = closed_candles(btc_daily_raw, ONE_DAY_MS, current_ms)
+                calm_market_filter = evaluate_calm_market_filter(btc_daily_closed)
+            except Exception as exc:
+                calm_market_filter = {
+                    "enabled": True, "ready": False, "allowed": False,
+                    "reason": "btc_daily_filter_data_error", "error_type": type(exc).__name__,
+                }
+                LOG.exception("BTC calm-market filter unavailable; new entries will be blocked.")
+            if calm_market_filter.get("allowed"):
+                events.append(event(
+                    "calm_market_filter_passed",
+                    f"🟢 فیلتر بازار آرام BTC تأیید شد. ADX روزانه: {calm_market_filter.get('btc_daily_adx_14', 0):.2f} | بازده ۳۰روزه: {calm_market_filter.get('btc_return_30d_pct', 0):+.2f}% | کندل روزانه بسته‌شده: {iso_utc(calm_market_filter.get('daily_bar_start_ms'))}.",
+                    calm_market_filter,
+                ))
+            elif calm_market_filter.get("ready"):
+                events.append(event(
+                    "calm_market_filter_blocked",
+                    f"⛔ فیلتر بازار آرام BTC برقرار نیست؛ ورود جدید این اجرا مسدود شد. ADX روزانه: {calm_market_filter.get('btc_daily_adx_14', 0):.2f} (شرط < 25) | بازده ۳۰روزه: {calm_market_filter.get('btc_return_30d_pct', 0):+.2f}% (شرط قدرمطلق ≤ 10%).",
+                    calm_market_filter,
+                ))
+            else:
+                events.append(event(
+                    "calm_market_filter_unavailable",
+                    "🚨 دادهٔ کافی/معتبر برای محاسبهٔ فیلتر بازار آرام BTC موجود نبود؛ ورودهای جدید این اجرا مسدود شدند.",
+                    calm_market_filter,
+                ))
+        snapshot["calm_market_filter"] = json_safe(calm_market_filter)
+        market_scan: Optional[dict[str, Any]] = None'''
+    if current_anchor in source:
+        source = source.replace(current_anchor, calm_runtime, 1)
+    elif 'calm_market_filter_enabled = read_bool_env("CALM_MARKET_FILTER_ENABLED"' not in source:
+        raise RuntimeError("Runner calm-market runtime anchor not found.")
+
+    old_effective = '        effective_trading_enabled = trading_enabled and scan_error is None'
+    new_effective = (
+        '        effective_trading_enabled = trading_enabled and scan_error is None and '
+        '(not calm_market_filter_enabled or calm_market_filter.get("allowed") is True)'
+    )
+    if old_effective in source:
+        source = source.replace(old_effective, new_effective, 1)
+    elif new_effective not in source:
+        raise RuntimeError("Runner effective-trading gate anchor not found.")
+
+    old_block = '''            block_reason = None
+            if trading_enabled and effective_trading_enabled and trade_top_coins:
+                if entry_execution_uncertain:'''
+    new_block = '''            block_reason = None
+            if trading_enabled and not effective_trading_enabled:
+                if calm_market_filter_enabled and calm_market_filter.get("allowed") is not True:
+                    block_reason = "BTC calm-market filter blocked new entries: " + str(calm_market_filter.get("reason") or "not calm")
+                else:
+                    block_reason = scan_error or "global entry preflight did not pass"
+            if trading_enabled and effective_trading_enabled and trade_top_coins:
+                if entry_execution_uncertain:'''
+    if old_block in source:
+        source = source.replace(old_block, new_block, 1)
+    elif "BTC calm-market filter blocked new entries:" not in source:
+        raise RuntimeError("Runner global entry-block reason anchor not found.")
+
+    old_processed = '''    signal = evaluate_latest_signal(candles_4h, daily_adx, True, cfg)
+    symbol_state["last_signal_check"] = json_safe(signal)
+    symbol_state["last_processed_bar_ms"] = latest_bar.start_ms
+    if not signal.get("ready"):
+        events.append(event("warmup", f"ℹ️ {symbol}: داده کافی برای ارزیابی سیگنال موجود نیست.", signal))
+        return'''
+    new_processed = '''    signal = evaluate_latest_signal(candles_4h, daily_adx, True, cfg)
+    symbol_state["last_signal_check"] = json_safe(signal)
+    if not signal.get("ready"):
+        symbol_state["last_processed_bar_ms"] = latest_bar.start_ms
+        events.append(event("warmup", f"ℹ️ {symbol}: داده کافی برای ارزیابی سیگنال موجود نیست.", signal))
+        return'''
+    if old_processed in source:
+        source = source.replace(old_processed, new_processed, 1)
+    elif new_processed not in source:
+        raise RuntimeError("Early candle-consumption patch anchor not found.")
+
+    old_pause = '''    if paused:
+        events.append(event(
+            "entries_paused", f"⏸️ {symbol}: ورودی جدید به‌دلیل دستور /pause متوقف است؛ مدیریت پوزیشن‌های باز ادامه دارد.",
+            {"symbol": symbol, "bar_start_ms": latest_bar.start_ms},
+        ))
+        return
+    side = signal.get("signal")
+    if side is None:
+        LOG.info("%s: no signal on %s", symbol, iso_utc(latest_bar.start_ms))
+        return'''
+    new_pause = '''    if paused:
+        events.append(event(
+            "entries_paused", f"⏸️ {symbol}: ورودی جدید به‌دلیل دستور /pause متوقف است؛ پس از /resume و تا پایان پنجرهٔ تازگی قابل بررسی می‌ماند.",
+            {"symbol": symbol, "bar_start_ms": latest_bar.start_ms},
+        ))
+        return
+    side = signal.get("signal")
+    if side is None:
+        symbol_state["last_processed_bar_ms"] = latest_bar.start_ms
+        failed_conditions = []
+        if not signal.get("volume_ok", False):
+            failed_conditions.append("volume_filter")
+        if not signal.get("risk_ok", False):
+            failed_conditions.append("stop_distance_filter")
+        if not signal.get("adx_ok", False):
+            failed_conditions.append("symbol_daily_adx_filter")
+        failed_conditions.append("donchian_breakout_or_direction")
+        LOG.info("%s: no signal on %s; failed_conditions=%s", symbol, iso_utc(latest_bar.start_ms), ",".join(failed_conditions))
+        events.append(event(
+            "no_entry_signal",
+            f"ℹ️ {symbol}: روی آخرین کندل بسته‌شده سیگنال ورود ایجاد نشد. شروط ناکام: {', '.join(failed_conditions)}.",
+            {"symbol": symbol, "side": None, "bar_start_ms": latest_bar.start_ms,
+             "failed_conditions": failed_conditions, "close": signal.get("close"),
+             "volume_ok": signal.get("volume_ok"), "risk_ok": signal.get("risk_ok"),
+             "adx_ok": signal.get("adx_ok"), "volume": signal.get("volume"),
+             "volume_sma20": signal.get("volume_sma20"), "atr": signal.get("atr"),
+             "risk_pct_price": signal.get("risk_pct_price"),
+             "upper_channel": signal.get("upper_channel"), "lower_channel": signal.get("lower_channel"),
+             "enabled_longs": cfg.en_long, "enabled_shorts": cfg.en_short},
+        ))
+        return'''
+    if old_pause in source:
+        source = source.replace(old_pause, new_pause, 1)
+    elif '"failed_conditions": failed_conditions' not in source:
+        raise RuntimeError("Pause/no-signal diagnostic patch anchor not found.")
+
+    order_anchor = '''    order_link_id = f"b1-{symbol}-{latest_bar.start_ms}-{'L' if side == 'Buy' else 'S'}"
+    try:
+        order = client.create_market_order('''
+    order_new = '''    # Consume this candle before an order request. If the exchange response is ambiguous,
+    # the next run reconciles positions/orders rather than duplicating the market order.
+    symbol_state["last_processed_bar_ms"] = latest_bar.start_ms
+    order_link_id = f"b1-{symbol}-{latest_bar.start_ms}-{'L' if side == 'Buy' else 'S'}"
+    try:
+        order = client.create_market_order('''
+    if order_anchor in source:
+        source = source.replace(order_anchor, order_new, 1)
+    elif 'Consume this candle before an order request' not in source:
+        raise RuntimeError("Order-submit idempotency anchor not found.")
+
+    summary_anchor = '''        events.append(event(
+            "portfolio_run_summary",'''
+    summary_block = '''        execution_event_kinds = {
+            "no_entry_signal", "entry_bar_already_processed", "portfolio_entry_blocked",
+            "signal_dry_run", "order_skipped_min_qty", "order_skipped_dynamic_leverage",
+            "order_skipped_invalid_portfolio_equity", "entry_execution_uncertain",
+            "position_open", "entries_paused", "stale_signal_window",
+        }
+        decision_event_counts: dict[str, int] = {}
+        for report_event in events:
+            kind = str(report_event.get("kind") or "")
+            if kind in execution_event_kinds:
+                decision_event_counts[kind] = decision_event_counts.get(kind, 0) + 1
+        entry_diagnostics = {
+            "raw_signal_count": int((market_scan or {}).get("raw_signal_count", len((market_scan or {}).get("signals", [])))),
+            "demo_eligible_signal_count": int((market_scan or {}).get("demo_eligible_signal_count", 0)),
+            "non_demo_signal_count": int((market_scan or {}).get("non_demo_signal_count", 0)),
+            "execution_symbols_count": len(symbols),
+            "new_entries_this_run": new_entries_this_run,
+            "calm_market_filter": calm_market_filter,
+            "effective_trading_enabled": effective_trading_enabled,
+            "blocked_by_portfolio_limit_count": entry_blocked_by_limit,
+            "uncertain_order_submissions": uncertain_order_submissions,
+            "decision_event_counts": decision_event_counts,
+        }
+        snapshot["entry_diagnostics"] = json_safe(entry_diagnostics)
+        events.append(event(
+            "entry_decision_summary",
+            f"🧭 نتیجهٔ تصمیم ورود: سیگنال خام={entry_diagnostics['raw_signal_count']} | قابل‌اجرای Demo={entry_diagnostics['demo_eligible_signal_count']} | نمادهای اجرایی={len(symbols)} | ورود موفق={new_entries_this_run} | بازار آرام={'تأیید' if calm_market_filter.get('allowed') else 'مسدود'} | سفارش‌گذاری={'فعال' if trading_enabled else 'خاموش'}.",
+            entry_diagnostics,
+        ))
+
+        events.append(event(
+            "portfolio_run_summary",'''
+    if summary_anchor in source:
+        source = source.replace(summary_anchor, summary_block, 1)
+    elif '"entry_diagnostics": json_safe(entry_diagnostics)' not in source:
+        raise RuntimeError("Entry decision summary insertion anchor not found.")
+
+    compile(source, "runner.py", "exec")
+    return source
+
+
 def patch_runner(source: str) -> str:
     old_switch = '    trading_enabled = os.getenv("TRADING_ENABLED", "false").lower() == "true"\n'
     new_switch = old_switch + '    bot_trading_enabled_configured = read_bool_env("BOT_TRADING_ENABLED", default=trading_enabled)\n'
@@ -739,6 +1069,7 @@ def patch_runner(source: str) -> str:
     elif '"results_count": len(market_scan["results"]),' not in source:
         raise RuntimeError("Runner market-scan event compaction anchor not found.")
 
+    source = patch_calm_market_and_entry_diagnostics(source)
     compile(source, "runner.py", "exec")
     return source
 
