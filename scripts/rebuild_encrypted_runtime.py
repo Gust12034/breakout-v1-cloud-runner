@@ -1202,12 +1202,18 @@ def compact_report_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def patch_market_scan_tests(source: str) -> str:
+    runner_import = "from runner import market_scan_status, read_bool_env, scan_top_coins"
+    runner_import_with_calm = runner_import + ", evaluate_calm_market_filter"
+    if runner_import in source:
+        source = source.replace(runner_import, runner_import_with_calm, 1)
+    elif runner_import_with_calm not in source:
+        raise RuntimeError("Market-scan runner import anchor not found.")
     if "from control_plane import compact_report_events" not in source:
-        source = source.replace(
-            "from runner import market_scan_status, read_bool_env, scan_top_coins, evaluate_calm_market_filter\n",
-            "from runner import market_scan_status, read_bool_env, scan_top_coins, evaluate_calm_market_filter\nfrom control_plane import compact_report_events\nfrom strategy import Candle\nimport json\n",
-            1,
-        )
+        source = source.replace(runner_import_with_calm, runner_import_with_calm + "\nfrom control_plane import compact_report_events", 1)
+    if "from strategy import Candle" not in source:
+        source = source.replace(runner_import_with_calm, runner_import_with_calm + "\nfrom strategy import Candle", 1)
+    if "\nimport json\n" not in source and not source.startswith("import json\n"):
+        source = source.replace(runner_import_with_calm, runner_import_with_calm + "\nimport json", 1)
     test_block = r"""
 
 class CalmMarketFilterTests(unittest.TestCase):
