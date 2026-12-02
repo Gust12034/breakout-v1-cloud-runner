@@ -913,7 +913,7 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
             "entries_paused", f"⏸️ {symbol}: ورودی جدید به‌دلیل دستور /pause متوقف است؛ پس از /resume و تا پایان پنجرهٔ تازگی قابل بررسی می‌ماند.",
             {"symbol": symbol, "bar_start_ms": latest_bar.start_ms},
         ))
-        return
+        return'''
     if old_pause in source:
         source = source.replace(old_pause, new_pause, 1)
     elif '"failed_conditions": failed_conditions' not in source:
