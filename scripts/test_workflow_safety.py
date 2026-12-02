@@ -33,6 +33,7 @@ require(r"scripts/test_log_sanitizer\.py", MONITOR, "Position Monitor runs secre
 require(r"uses:\s*actions/upload-artifact@v7\.0\.2", BOT, "Bot workflow uses the Node 24 compatible upload-artifact release")
 require(r"uses:\s*actions/upload-artifact@v7\.0\.2", MONITOR, "Position Monitor uses the Node 24 compatible upload-artifact release")
 require(r"BOT_TRADING_ENABLED:\s*\$\{\{\s*vars\.TRADING_ENABLED\s*\|\|\s*'false'\s*\}\}", BOT, "Bot records the configured order-entry variable in its snapshot")
+require(r"CALM_MARKET_FILTER_ENABLED:\s*\$\{\{\s*vars\.CALM_MARKET_FILTER_ENABLED\s*\|\|\s*'true'\s*\}\}", BOT, "Bot enables the BTC calm-market filter by default and allows a repository override")
 require(r"BOT_TRADING_ENABLED:\s*\$\{\{\s*vars\.TRADING_ENABLED\s*\|\|\s*'false'\s*\}\}", MONITOR, "Position Monitor reports Bot order-entry configuration without enabling entries")
 
 require(r"^\s*MAX_NEW_ENTRIES_PER_RUN:\s*\$\{\{\s*vars\.MAX_NEW_ENTRIES_PER_RUN\s*\|\|\s*'4'\s*\}\}\s*$", BOT, "Bot uses repository Variable MAX_NEW_ENTRIES_PER_RUN")
