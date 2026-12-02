@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/rebuild-encrypted-runtime.yml"
       - "scripts/rebuild_encrypted_runtime.py"
+      # Re-run the encrypted-runtime transformer whenever its logic changes.
   workflow_dispatch:
 
 permissions:
