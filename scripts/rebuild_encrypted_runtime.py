@@ -967,10 +967,10 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
 
         events.append(event(
             "portfolio_run_summary",'''
-    if summary_anchor in source:
+    if '"entry_diagnostics": json_safe(entry_diagnostics)' not in source:
+        if summary_anchor not in source:
+            raise RuntimeError("Entry decision summary insertion anchor not found.")
         source = source.replace(summary_anchor, summary_block, 1)
-    elif '"entry_diagnostics": json_safe(entry_diagnostics)' not in source:
-        raise RuntimeError("Entry decision summary insertion anchor not found.")
 
     compile(source, "runner.py", "exec")
     return source
