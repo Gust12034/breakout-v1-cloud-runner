@@ -761,11 +761,11 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
     elif '"⛔ خارج از فهرست Demo"' not in source:
         raise RuntimeError("Signal display labels anchor not found.")
 
-    old_scan_message = '''                    f"سیگنال‌های ورود قابل‌بررسی: {len(signal_rows)}\\\\n"
-                    + ("\\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
-    new_scan_message = '''                    f"سیگنال خام تکنیکال: {len(signal_rows)}\\\\n"
-                    f"از این تعداد، واجد شرایط Demo: {market_scan.get('demo_eligible_signal_count', 0)}\\\\n"
-                    + ("\\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
+    old_scan_message = '''                    f"سیگنال‌های ورود قابل‌بررسی: {len(signal_rows)}\\\n"
+                    + ("\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
+    new_scan_message = '''                    f"سیگنال خام تکنیکال: {len(signal_rows)}\\\n"
+                    f"از این تعداد، واجد شرایط Demo: {market_scan.get('demo_eligible_signal_count', 0)}\\\n"
+                    + ("\\\n".join(signal_lines) if signal_lines else "در این اسکن سیگنال ورود جدیدی دیده نشد.")'''
     if old_scan_message in source:
         source = source.replace(old_scan_message, new_scan_message, 1)
     elif "سیگنال خام تکنیکال:" not in source:
