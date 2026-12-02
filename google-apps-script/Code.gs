@@ -900,6 +900,15 @@ function buildStatusMessage_(state) {
     ? snap.bot_trading_enabled_configured
     : (typeof botSnap.trading_enabled === 'boolean' ? botSnap.trading_enabled : null);
   const isMonitor = String(snap.run_mode || '') === 'position_monitor';
+  const calm = snap.calm_market_filter && typeof snap.calm_market_filter === 'object'
+    ? snap.calm_market_filter
+    : (botSnap.calm_market_filter && typeof botSnap.calm_market_filter === 'object' ? botSnap.calm_market_filter : {});
+  const entryDiagnostics = snap.entry_diagnostics && typeof snap.entry_diagnostics === 'object'
+    ? snap.entry_diagnostics
+    : (botSnap.entry_diagnostics && typeof botSnap.entry_diagnostics === 'object' ? botSnap.entry_diagnostics : {});
+  const calmText = !calm.enabled ? 'خاموش' :
+    (calm.ready !== true ? 'داده کافی نیست؛ ورود مسدود' :
+      (calm.allowed === true ? '✅ برقرار' : '⛔ برقرار نیست'));
   const boolText = value => value === null || value === undefined
     ? 'نامشخص'
     : (value ? '✅ فعال' : '⛔ غیرفعال');
@@ -921,6 +930,12 @@ function buildStatusMessage_(state) {
       : (isMonitor
         ? 'snapshot مستقل Bot از قبل از تفکیک گزارش‌ها موجود نیست؛ از اجرای بعدی Bot ثبت می‌شود'
         : 'هنوز ثبت نشده')),
+    'فیلتر بازار آرام BTC: ' + calmText,
+    'ADX روزانه BTC: ' + (calm.btc_daily_adx_14 !== undefined ? formatNumber_(calm.btc_daily_adx_14, 2) : '—') +
+      ' | بازده ۳۰روزه: ' + (calm.btc_return_30d_pct !== undefined ? formatNumber_(calm.btc_return_30d_pct, 2) + '%' : '—'),
+    'سیگنال خام / قابل‌اجرای Demo: ' +
+      (entryDiagnostics.raw_signal_count !== undefined ? entryDiagnostics.raw_signal_count : '—') + ' / ' +
+      (entryDiagnostics.demo_eligible_signal_count !== undefined ? entryDiagnostics.demo_eligible_signal_count : '—'),
     'آخرین پایش پوزیشن: ' + (monitorSnap.run_status
       ? (monitorSnap.run_status + ' | ' + formatTime_(monitorSnap.run_finished_at || monitorSnap.run_started_at))
       : 'هنوز ثبت نشده'),
