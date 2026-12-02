@@ -1581,6 +1581,10 @@ if __name__ == "__main__":
         print(f"[FAIL] Runtime source syntax validation failed: line={exc.lineno}, column={exc.offset}, message={exc.msg}.")
         raise SystemExit(1)
     except Exception as exc:
-        # Deliberately omit exception contents to avoid exposing any decrypted data.
-        print(f"[FAIL] Encrypted runtime rebuild aborted ({type(exc).__name__}).")
+        # Print only a bounded, redacted error message. Never print decrypted source or secrets.
+        detail = str(exc).replace(passphrase, "[redacted]") if "passphrase" in locals() else str(exc)
+        detail = re.sub(r"https?://\\S+", "[url]", detail)
+        detail = re.sub(r"(?<![A-Za-z0-9])[A-Za-z0-9_-]{25,}(?![A-Za-z0-9])", "[redacted-id]", detail)
+        detail = " ".join(detail.split())[:260]
+        print(f"[FAIL] Encrypted runtime rebuild aborted ({type(exc).__name__}): {detail or 'details withheld'}.")
         raise SystemExit(1)
