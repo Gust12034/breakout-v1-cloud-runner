@@ -63,6 +63,23 @@ def main() -> int:
             "; errors=" + str(market.get("error_count", "missing")) +
             "; complete=" + str(market.get("complete", "missing"))
         )
+        calm = snapshot.get("calm_market_filter") if isinstance(snapshot.get("calm_market_filter"), dict) else {}
+        print(
+            "[CALM] enabled=" + str(bool(calm.get("enabled"))).lower() +
+            "; ready=" + str(bool(calm.get("ready"))).lower() +
+            "; allowed=" + str(bool(calm.get("allowed"))).lower() +
+            "; btc_adx_14=" + str(calm.get("btc_daily_adx_14", "missing")) +
+            "; btc_abs_return_30d_pct=" + str(calm.get("btc_abs_return_30d_pct", "missing")) +
+            "; reason=" + str(calm.get("reason", "missing"))
+        )
+        diagnostics = snapshot.get("entry_diagnostics") if isinstance(snapshot.get("entry_diagnostics"), dict) else {}
+        print(
+            "[ENTRIES] raw_signals=" + str(diagnostics.get("raw_signal_count", "missing")) +
+            "; demo_eligible_signals=" + str(diagnostics.get("demo_eligible_signal_count", "missing")) +
+            "; non_demo_signals=" + str(diagnostics.get("non_demo_signal_count", "missing")) +
+            "; execution_symbols=" + str(diagnostics.get("execution_symbols_count", "missing")) +
+            "; entries=" + str(diagnostics.get("new_entries_this_run", "missing"))
+        )
     else:
         print("[MONITOR] analysis_performed=" + str(snapshot.get("analysis_performed", "missing")))
 
@@ -131,6 +148,40 @@ def main() -> int:
             issues.append("Bot opened a new entry while TRADING_ENABLED is false")
 
     if args.expected_mode == "four_hour_analysis_and_execution":
+        calm = snapshot.get("calm_market_filter")
+        if not isinstance(calm, dict):
+            issues.append("BTC calm_market_filter result is missing from the Bot snapshot")
+        else:
+            if calm.get("enabled") is True:
+                if calm.get("ready") is not True:
+                    if snapshot.get("effective_trading_enabled") is True:
+                        issues.append("effective trading is enabled although the BTC calm-market filter data is not ready")
+                else:
+                    try:
+                        adx_value = float(calm.get("btc_daily_adx_14"))
+                        abs_return = float(calm.get("btc_abs_return_30d_pct"))
+                        if not math.isfinite(adx_value) or not math.isfinite(abs_return):
+                            issues.append("BTC calm-market filter contains non-finite ADX or return values")
+                        expected_allowed = adx_value < 25.0 and abs_return <= 10.0
+                        if bool(calm.get("allowed")) != expected_allowed:
+                            issues.append("BTC calm-market filter result does not match the ADX/30-day-return thresholds")
+                        if not expected_allowed and snapshot.get("effective_trading_enabled") is True:
+                            issues.append("new entries are enabled although the BTC calm-market filter blocks the market")
+                    except (TypeError, ValueError):
+                        issues.append("BTC calm-market filter ADX/30-day-return values are missing or non-numeric")
+            diagnostics = snapshot.get("entry_diagnostics")
+            if not isinstance(diagnostics, dict):
+                issues.append("entry_diagnostics is missing from the Bot snapshot")
+            else:
+                raw_signals = as_int(diagnostics.get("raw_signal_count"))
+                eligible_signals = as_int(diagnostics.get("demo_eligible_signal_count"))
+                non_demo_signals = as_int(diagnostics.get("non_demo_signal_count"))
+                if min(raw_signals, eligible_signals, non_demo_signals) < 0:
+                    issues.append("entry_diagnostics signal counts are missing or invalid")
+                elif eligible_signals + non_demo_signals != raw_signals:
+                    issues.append("raw signals do not reconcile to Demo-eligible plus non-Demo signals")
+                if as_int(diagnostics.get("new_entries_this_run")) != as_int(snapshot.get("new_entries_this_run", 0)):
+                    issues.append("entry_diagnostics new-entry count differs from the final snapshot")
         if snapshot.get("analyze_top_coins") is True:
             if not market:
                 issues.append("market_scan result is missing")
