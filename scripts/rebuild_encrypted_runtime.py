@@ -1203,11 +1203,113 @@ def compact_report_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def patch_market_scan_tests(source: str) -> str:
     if "from control_plane import compact_report_events" not in source:
         source = source.replace(
-            "from runner import market_scan_status, read_bool_env, scan_top_coins\n",
-            "from runner import market_scan_status, read_bool_env, scan_top_coins\nfrom control_plane import compact_report_events\nimport json\n",
+            "from runner import market_scan_status, read_bool_env, scan_top_coins, evaluate_calm_market_filter\n",
+            "from runner import market_scan_status, read_bool_env, scan_top_coins, evaluate_calm_market_filter\nfrom control_plane import compact_report_events\nfrom strategy import Candle\nimport json\n",
             1,
         )
     test_block = r"""
+
+class CalmMarketFilterTests(unittest.TestCase):
+    def make_daily(self, last_close=100.0):
+        rows = []
+        day = 24 * 60 * 60 * 1000
+        for index in range(100):
+            close = 100.0
+            rows.append(Candle(index * day, close, close + 1.0, close - 1.0, close, 1000.0))
+        last = rows[-1]
+        rows[-1] = Candle(last.start_ms, last.open, max(last.high, last_close + 1),
+                          min(last.low, last_close - 1), last_close, last.volume)
+        return rows
+
+    def test_calm_market_passes_with_adx_below_25_and_abs_return_exactly_10_percent(self):
+        from unittest.mock import patch
+        rows = self.make_daily(110.0)
+        adx = [float("nan")] * (len(rows) - 1) + [24.99]
+        with patch("runner.adx_values", return_value=adx):
+            result = evaluate_calm_market_filter(rows)
+        self.assertTrue(result["ready"])
+        self.assertTrue(result["allowed"])
+        self.assertAlmostEqual(result["btc_abs_return_30d_pct"], 10.0)
+        self.assertEqual(result["daily_bar_start_ms"], rows[-1].start_ms)
+        self.assertEqual(result["reference_30d_bar_start_ms"], rows[-31].start_ms)
+
+    def test_negative_ten_percent_return_is_inclusive(self):
+        from unittest.mock import patch
+        rows = self.make_daily(90.0)
+        adx = [float("nan")] * (len(rows) - 1) + [20.0]
+        with patch("runner.adx_values", return_value=adx):
+            result = evaluate_calm_market_filter(rows)
+        self.assertTrue(result["allowed"])
+        self.assertAlmostEqual(result["btc_return_30d_pct"], -10.0)
+
+    def test_adx_equal_to_25_blocks_because_threshold_is_strict(self):
+        from unittest.mock import patch
+        rows = self.make_daily(100.0)
+        adx = [float("nan")] * (len(rows) - 1) + [25.0]
+        with patch("runner.adx_values", return_value=adx):
+            result = evaluate_calm_market_filter(rows)
+        self.assertFalse(result["allowed"])
+        self.assertIn("btc_daily_adx_not_below_25", result["reason"])
+
+    def test_absolute_return_above_ten_percent_blocks(self):
+        from unittest.mock import patch
+        rows = self.make_daily(110.01)
+        adx = [float("nan")] * (len(rows) - 1) + [15.0]
+        with patch("runner.adx_values", return_value=adx):
+            result = evaluate_calm_market_filter(rows)
+        self.assertFalse(result["allowed"])
+        self.assertGreater(result["btc_abs_return_30d_pct"], 10.0)
+
+    def test_insufficient_completed_daily_data_fails_closed(self):
+        from unittest.mock import patch
+        rows = self.make_daily()[-30:]
+        with patch("runner.adx_values", return_value=[20.0] * len(rows)):
+            result = evaluate_calm_market_filter(rows)
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "not_enough_closed_daily_candles")
+
+
+class DemoEligibleSignalTests(unittest.TestCase):
+    def test_raw_signals_are_separated_from_demo_eligible_signals(self):
+        from unittest.mock import patch
+        interval = 4 * 60 * 60 * 1000
+        base = 1_700_000_000_000
+        rows = []
+        for i in range(500):
+            close = 100.0 + i * 0.1
+            rows.append({
+                "start_ms": base + i * interval,
+                "open": close, "high": close + 1, "low": close - 1,
+                "close": close, "volume": 1000.0,
+            })
+        data = FakeDataClient(rows)
+        universe = {
+            "source": "Bitget USDT Futures",
+            "signal_data_source": "bitget_linear",
+            "requested_count": 2, "selected_count": 2,
+            "coins": [
+                {"rank": 1, "name": "Bitcoin", "symbol": "BTCUSDT",
+                 "coin_id": "bitcoin", "coin_symbol": "BTC",
+                 "trade_eligible": True, "execution_symbol": "BTCUSDT"},
+                {"rank": 2, "name": "Other", "symbol": "OTHERUSDT",
+                 "coin_id": "other", "coin_symbol": "OTHER",
+                 "trade_eligible": False, "execution_symbol": None},
+            ],
+        }
+        signal = {
+            "ready": True, "signal": "Buy", "close": 150.0,
+            "risk_distance": 5.0, "volume_ok": True, "adx_ok": True,
+            "risk_ok": True, "atr": 2.0,
+        }
+        with patch("runner.evaluate_latest_signal", return_value=signal):
+            result = scan_top_coins(data, universe, StrategyConfig(), base + 501 * interval)
+        self.assertEqual(result["raw_signal_count"], 2)
+        self.assertEqual(result["demo_eligible_signal_count"], 1)
+        self.assertEqual(result["non_demo_signal_count"], 1)
+        self.assertEqual(result["demo_eligible_signals"][0]["symbol"], "BTCUSDT")
+        self.assertEqual(result["non_demo_signals"][0]["symbol"], "OTHERUSDT")
+
 
 class ControlPlanePayloadTests(unittest.TestCase):
     def test_market_scan_event_is_compacted_below_google_sheets_cell_limit(self):
