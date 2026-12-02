@@ -167,6 +167,7 @@ jobs:
           RISK_PER_POSITION_PCT: ${{ vars.RISK_PER_POSITION_PCT || '6.5' }}
           PORTFOLIO_MARGIN_BUDGET_PCT: ${{ vars.PORTFOLIO_MARGIN_BUDGET_PCT || '100.0' }}
           MAX_EXCHANGE_LEVERAGE_CAP: ${{ vars.MAX_EXCHANGE_LEVERAGE_CAP || '10.0' }}
+          CALM_MARKET_FILTER_ENABLED: ${{ vars.CALM_MARKET_FILTER_ENABLED || 'true' }}
         run: |
           set +e
           python "$RUNNER_TEMP/breakout_runtime/runner.py" > "$RUNNER_TEMP/breakout_runner.log" 2>&1
