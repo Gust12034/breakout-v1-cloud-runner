@@ -882,13 +882,7 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
     if side is None:
         LOG.info("%s: no signal on %s", symbol, iso_utc(latest_bar.start_ms))
         return'''
-    new_pause = '''    if paused:
-        events.append(event(
-            "entries_paused", f"⏸️ {symbol}: ورودی جدید به‌دلیل دستور /pause متوقف است؛ پس از /resume و تا پایان پنجرهٔ تازگی قابل بررسی می‌ماند.",
-            {"symbol": symbol, "bar_start_ms": latest_bar.start_ms},
-        ))
-        return
-    side = signal.get("signal")
+    new_pause = '''    side = signal.get("signal")
     if side is None:
         symbol_state["last_processed_bar_ms"] = latest_bar.start_ms
         failed_conditions = []
@@ -912,7 +906,14 @@ def patch_calm_market_and_entry_diagnostics(source: str) -> str:
              "upper_channel": signal.get("upper_channel"), "lower_channel": signal.get("lower_channel"),
              "enabled_longs": cfg.en_long, "enabled_shorts": cfg.en_short},
         ))
-        return'''
+        return
+    if paused:
+        # Keep a valid signal candle eligible while the user has manually paused entries.
+        events.append(event(
+            "entries_paused", f"⏸️ {symbol}: ورودی جدید به‌دلیل دستور /pause متوقف است؛ پس از /resume و تا پایان پنجرهٔ تازگی قابل بررسی می‌ماند.",
+            {"symbol": symbol, "bar_start_ms": latest_bar.start_ms},
+        ))
+        return
     if old_pause in source:
         source = source.replace(old_pause, new_pause, 1)
     elif '"failed_conditions": failed_conditions' not in source:
