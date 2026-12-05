@@ -506,6 +506,8 @@ def main() -> int:
             raise RuntimeError("No market symbols were selected for this run")
 
         current = now_ms()
+        raw_map: dict[str, list[dict[str, Any]]] = {}
+        candle_map: dict[str, list[Candle]] = {}
         results: list[dict[str, Any]] = []
         errors: list[dict[str, str]] = []
         signals: list[dict[str, Any]] = []
