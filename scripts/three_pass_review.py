@@ -80,6 +80,12 @@ def run(root: Path) -> None:
     )
     for name in required_strategy_calls:
         require(name in paper_text, "Pass 2: paper engine retains strategy primitive " + name + ".")
+    require("def evaluate_calm_market_filter(" in paper_text,
+            "Pass 2: global BTC Calm Market filter is present as a separate pre-entry gate.")
+    require('if calm_filter.get("allowed") is not True' in paper_text,
+            "Pass 2: Calm Market filter fails closed when BTC daily data/conditions do not pass.")
+    require(paper_text.index("# Manage existing paper positions first") < paper_text.index('if calm_filter.get("allowed") is not True'),
+            "Pass 2: Calm Market filter never prevents management of existing positions.")
     require("start + interval_ms > current_ms" in paper_text,
             "Pass 2: unfinished 4H/daily candles are excluded from strategy evaluation.")
     require("next_row[\"open\"]" in paper_text or "next_row['open']" in paper_text,
@@ -115,7 +121,12 @@ def run(root: Path) -> None:
         require(kind in code, "Pass 3: Apps Script persists " + kind + " events.")
         require(kind in paper_text or kind == "position_snapshot",
                 "Pass 3: paper runtime emits or supports " + kind + " events.")
-    for case in ("test_entry_and_exit_slippage_are_adverse",
+    for case in ("test_calm_market_gate_passes_only_when_btc_adx_and_30d_return_are_calm",
+                 "test_calm_market_gate_blocks_adx_at_threshold",
+                 "test_calm_market_gate_blocks_absolute_30d_return_above_ten_percent",
+                 "test_calm_market_gate_fails_closed_when_daily_data_is_incomplete",
+                 "test_calm_market_gate_fails_closed_on_gap_in_daily_window",
+                 "test_entry_and_exit_slippage_are_adverse",
                  "test_stop_wins_when_stop_and_target_both_hit_in_same_candle",
                  "test_gap_through_long_stop_fills_at_candle_open_not_stop",
                  "test_position_sizing_obeys_shared_risk_and_notional_budgets",
