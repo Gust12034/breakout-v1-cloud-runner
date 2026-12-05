@@ -9,6 +9,7 @@ on:
       - "scripts/rebuild_paper_runtime.py"
       - "scripts/test_paper_safety.py"
       - "scripts/test_workflow_safety.py"
+      - "scripts/test_apps_script.js"
       - "scripts/three_pass_review.py"
       - "scripts/verify_report.py"
       - ".github/workflows/bot.yml"
