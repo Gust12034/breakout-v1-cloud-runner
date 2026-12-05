@@ -73,26 +73,23 @@ def safe_runtime_path(root: Path, archive_name: str) -> Path:
 
 
 def replace_runner_entrypoint(source: str) -> str:
-    """Replace only the active entrypoint; leave legacy strategy helpers for parity tests."""
-    pattern = re.compile(
-        r"(?ms)^def main\(\) -> int:\n.*?(?=^def build_symbol_status\()"
-    )
-    replacement = (
-        "def main() -> int:\n"
-        "    \"\"\"Use the internal OHLCV paper engine; never start the legacy exchange executor.\"\"\"\n"
-        "    from paper_runner import main as paper_main\n"
-        "    return paper_main()\n\n\n"
-    )
-    updated, count = pattern.subn(replacement, source)
-    if count != 1:
-        if "from paper_runner import main as paper_main" in source and count == 0:
-            return source
-        raise RuntimeError("Could not uniquely replace the legacy runner entrypoint.")
-    compile(updated, "runner.py", "exec")
-    if "from paper_runner import main as paper_main" not in updated:
-        raise RuntimeError("Paper entrypoint wrapper was not installed.")
-    return updated
+    """Replace the legacy exchange runner with a minimal paper-only entrypoint."""
+    if "def main() -> int:" not in source:
+        raise RuntimeError("The original runtime runner entrypoint could not be identified.")
+    updated = '''"""Paper-only entrypoint for Breakout V1 Dynamic."""
+from __future__ import annotations
 
+
+def main() -> int:
+    from paper_runner import main as paper_main
+    return paper_main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+    compile(updated, "runner.py", "exec")
+    return updated
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -140,10 +137,27 @@ def main() -> int:
         if len(runner_candidates) != 1:
             raise RuntimeError("Runtime must contain exactly one runner.py.")
         runner_name = runner_candidates[0]
+        dropped_legacy_files = 0
+        drop_module_names = {"bitget_demo.py", "dynamic_leverage.py"}
+        drop_test_names = {
+            "test_bitget_demo.py", "test_position_monitor.py",
+            "test_market_scan.py", "test_dynamic_leverage.py", "test_runner.py",
+        }
         with zipfile.ZipFile(rebuilt, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as target_zip:
             for info in source_zip.infolist():
                 name = info.filename
-                if name in {"paper_runner.py", "tests/test_paper_runner.py"}:
+                base = PurePosixPath(name).name
+                if base in drop_module_names or base in drop_test_names:
+                    dropped_legacy_files += 1
+                    continue
+                if base == "market_data.py":
+                    market_data_source = source_zip.read(name).decode("utf-8")
+                    market_data_source = market_data_source.replace(
+                        "Trade execution is Bitget Demo USDT Futures. Set SIGNAL_DATA_SOURCE=bitget_linear only if the intended",
+                        "Paper execution is internal and uses no exchange account. The signal feed is public Binance Spot OHLCV; use the"
+                    )
+                    data = market_data_source.encode("utf-8")
+                elif name in {"paper_runner.py", "tests/test_paper_runner.py"}:
                     # Replace previously injected paper files, avoiding duplicate ZIP names.
                     seen.add(name)
                     data = paper_source.encode("utf-8") if name == "paper_runner.py" else tests_source.encode("utf-8")
@@ -189,6 +203,8 @@ def main() -> int:
     runtime_runner = runtime_root / Path(*PurePosixPath(runner_name).parts)
     if not runtime_paper.is_file() or "paper_main()" not in runtime_runner.read_text(encoding="utf-8"):
         raise RuntimeError("Extracted runtime does not point runner.py to the paper engine.")
+    if (runtime_root / "bitget_demo.py").exists() or (runtime_root / "dynamic_leverage.py").exists():
+        raise RuntimeError("Legacy exchange execution modules were not removed from the runtime.")
     for path in runtime_root.rglob("*.py"):
         compile(path.read_text(encoding="utf-8"), str(path), "exec")
 
@@ -201,6 +217,7 @@ def main() -> int:
 
     print("[PASS] Decrypted bundle verified and rebuilt in temporary runner storage.")
     print("[PASS] runner.py now delegates to the dedicated paper simulation engine.")
+    print("[PASS] Legacy Bitget order client, dynamic exchange leverage module and dependent tests were removed.")
     print("[PASS] Paper engine contains no exchange client, live ticker, leverage, or order-entry call.")
     print("[PASS] Paper engine and regression tests were embedded in the encrypted runtime.")
     print("[PASS] AES-GCM encrypt/decrypt round-trip and archive integrity checks passed.")
