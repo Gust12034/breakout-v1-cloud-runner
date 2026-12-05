@@ -55,7 +55,7 @@ jobs:
 
       - name: Inject internal paper engine and re-encrypt runtime
         env:
-          BOT_BUNDLE_PASSPHRASE: \${{ secrets.BOT_BUNDLE_PASSPHRASE }}
+          BOT_BUNDLE_PASSPHRASE: ${{ secrets.BOT_BUNDLE_PASSPHRASE }}
         run: |
           python scripts/rebuild_paper_runtime.py \
             --input private_bundle/bot_payload.bin \
@@ -67,6 +67,7 @@ jobs:
           python scripts/test_paper_safety.py
           python scripts/test_workflow_safety.py
           python scripts/test_log_sanitizer.py
+          python -m compileall -q scripts
           python scripts/three_pass_review.py --runtime-root "$RUNNER_TEMP/paper-runtime"
 
       - name: Validate Apps Script reporting code
@@ -74,8 +75,11 @@ jobs:
           node --check < google-apps-script/Code.gs
           node scripts/test_apps_script.js
 
+      - name: Install runtime dependencies
+        run: python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/paper-runtime/requirements.txt"
+
       - name: Compile wrappers and run the complete offline test suite
-        working-directory: \${{ runner.temp }}/paper-runtime
+        working-directory: ${{ runner.temp }}/paper-runtime
         run: |
           python -m compileall -q .
           python -m unittest discover -s tests -v
