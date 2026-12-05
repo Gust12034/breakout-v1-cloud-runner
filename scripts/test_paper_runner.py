@@ -6,6 +6,7 @@ from paper_runner import (
     adverse_price,
     bar_exit_fill,
     initial_paper_ledger,
+    paper_account_snapshot,
     paper_position_size,
     remaining_stop_risk,
     to_candles,
@@ -117,6 +118,36 @@ class PaperExecutionTests(unittest.TestCase):
         sized = paper_position_size(1000.0, opened, "Buy", 100.0, 95.0, settings, min_notional=1)
         self.assertAlmostEqual(sized["risk_budget_usdt"], 20.0)
         self.assertAlmostEqual(sized["qty"], 4.0)
+
+    def test_lifetime_closed_trade_count_is_not_limited_by_retained_history(self):
+        ledger = {
+            "initial_capital": 10000.0,
+            "cash_balance": 10000.0,
+            "realized_pnl": 0.0,
+            "gross_realized_pnl": 0.0,
+            "fees_paid": 0.0,
+            "wins": 450,
+            "losses": 150,
+            "closed_trades": [{} for _ in range(500)],
+            "closed_trade_count": 600,
+            "positions": {},
+        }
+        account = paper_account_snapshot(ledger, {}, 0.06)
+        self.assertEqual(account["closed_trades"], 600)
+        self.assertAlmostEqual(account["win_rate_pct"], 75.0)
+
+    def test_legacy_paper_ledger_migrates_closed_trade_count(self):
+        state = {
+            "paper_simulation": {
+                "initial_capital": 10000.0,
+                "cash_balance": 10000.0,
+                "closed_trades": [{}, {}],
+                "positions": {},
+                "symbols": {},
+            }
+        }
+        ledger = initial_paper_ledger(state, 10000.0)
+        self.assertEqual(ledger["closed_trade_count"], 2)
 
     def test_minimum_notional_blocks_tiny_simulated_position(self):
         settings = {
