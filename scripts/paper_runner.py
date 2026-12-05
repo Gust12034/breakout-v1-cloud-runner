@@ -810,11 +810,6 @@ def main() -> int:
         blocked_count = 0
         eligible_count = 0
         calm_blocked_signals = 0
-        if not monitor_only and calm_filter.get("allowed") is not True:
-            calm_blocked_signals = sum(
-                1 for row in signals
-                if row.get("symbol") in entry_symbols and row.get("analysis_status") == "ready"
-            )
         if not monitor_only and int(settings["max_new_entries_per_run"]) > 0:
             for coin in entry_coins:
                 symbol = str(coin["symbol"]).upper()
@@ -851,6 +846,7 @@ def main() -> int:
                 eligible_count += 1
                 if calm_filter.get("allowed") is not True:
                     blocked_count += 1
+                    calm_blocked_signals += 1
                     sym_state["last_processed_bar_ms"] = latest_bar.start_ms
                     events.append(event(
                         "entry_blocked_calm_market",
