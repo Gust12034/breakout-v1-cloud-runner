@@ -881,89 +881,80 @@ function handleTelegramWebhook_(e, params) {
 function buildStatusMessage_(state) {
   state = state && typeof state === 'object' ? state : {};
   const snap = state.snapshot && typeof state.snapshot === 'object' ? state.snapshot : {};
-  const storedBotSnapshot = state.bot_snapshot && typeof state.bot_snapshot === 'object'
-    ? state.bot_snapshot
+  const strategyState = state.strategy_state && typeof state.strategy_state === 'object' ? state.strategy_state : {};
+  const ledger = strategyState.paper_simulation && typeof strategyState.paper_simulation === 'object'
+    ? strategyState.paper_simulation
     : {};
-  const storedMonitorSnapshot = state.monitor_snapshot && typeof state.monitor_snapshot === 'object'
-    ? state.monitor_snapshot
-    : {};
-  const botSnap = Object.keys(storedBotSnapshot).length
-    ? storedBotSnapshot
-    : (String(snap.run_mode || '') === 'position_monitor' ? {} : snap);
-  const monitorSnap = Object.keys(storedMonitorSnapshot).length
-    ? storedMonitorSnapshot
-    : (String(snap.run_mode || '') === 'position_monitor' ? snap : {});
+  const storedBot = state.bot_snapshot && typeof state.bot_snapshot === 'object' ? state.bot_snapshot : {};
+  const storedMonitor = state.monitor_snapshot && typeof state.monitor_snapshot === 'object' ? state.monitor_snapshot : {};
+  const botSnap = Object.keys(storedBot).length ? storedBot : (String(snap.run_mode || '') === 'position_monitor' ? {} : snap);
+  const monitorSnap = Object.keys(storedMonitor).length ? storedMonitor : (String(snap.run_mode || '') === 'position_monitor' ? snap : {});
+  const paperAccount = snap.paper_account && typeof snap.paper_account === 'object'
+    ? snap.paper_account
+    : (botSnap.paper_account && typeof botSnap.paper_account === 'object' ? botSnap.paper_account : {});
+  const diagnostics = snap.entry_diagnostics && typeof snap.entry_diagnostics === 'object'
+    ? snap.entry_diagnostics
+    : (botSnap.entry_diagnostics && typeof botSnap.entry_diagnostics === 'object' ? botSnap.entry_diagnostics : {});
   const limits = snap.portfolio_limits && typeof snap.portfolio_limits === 'object'
     ? snap.portfolio_limits
     : (botSnap.portfolio_limits && typeof botSnap.portfolio_limits === 'object' ? botSnap.portfolio_limits : {});
-  const configured = typeof snap.bot_trading_enabled_configured === 'boolean'
-    ? snap.bot_trading_enabled_configured
-    : (typeof botSnap.trading_enabled === 'boolean' ? botSnap.trading_enabled : null);
   const isMonitor = String(snap.run_mode || '') === 'position_monitor';
-  const calm = snap.calm_market_filter && typeof snap.calm_market_filter === 'object'
-    ? snap.calm_market_filter
-    : (botSnap.calm_market_filter && typeof botSnap.calm_market_filter === 'object' ? botSnap.calm_market_filter : {});
-  const entryDiagnostics = snap.entry_diagnostics && typeof snap.entry_diagnostics === 'object'
-    ? snap.entry_diagnostics
-    : (botSnap.entry_diagnostics && typeof botSnap.entry_diagnostics === 'object' ? botSnap.entry_diagnostics : {});
-  const calmText = !calm.enabled ? 'خاموش' :
-    (calm.ready !== true ? 'داده کافی نیست؛ ورود مسدود' :
-      (calm.allowed === true ? '✅ برقرار' : '⛔ برقرار نیست'));
-  const boolText = value => value === null || value === undefined
-    ? 'نامشخص'
-    : (value ? '✅ فعال' : '⛔ غیرفعال');
-
+  const boolText = value => value === null || value === undefined ? 'نامشخص' : (value ? '✅ فعال' : '⛔ غیرفعال');
+  const accountLines = [
+    'سرمایه اولیه: ' + (paperAccount.initial_capital !== undefined ? formatNumber_(paperAccount.initial_capital, 2) : '—') + ' USDT',
+    'موجودی نقدی مدل: ' + (paperAccount.cash_balance !== undefined ? formatNumber_(paperAccount.cash_balance, 2) : '—') + ' USDT',
+    'Equity مدل: ' + (paperAccount.equity !== undefined ? formatNumber_(paperAccount.equity, 2) : '—') + ' USDT',
+    'PnL تحقق‌یافته: ' + (paperAccount.realized_pnl !== undefined ? formatNumber_(paperAccount.realized_pnl, 2) : '—') + ' USDT',
+    'PnL شناور: ' + (paperAccount.unrealized_pnl !== undefined ? formatNumber_(paperAccount.unrealized_pnl, 2) : '—') + ' USDT',
+    'کارمزد ثبت‌شده: ' + (paperAccount.fees_paid !== undefined ? formatNumber_(paperAccount.fees_paid, 4) : '—') + ' USDT',
+    'پوزیشن باز: ' + (paperAccount.open_positions !== undefined ? paperAccount.open_positions : '—'),
+    'معاملات بسته‌شده: ' + (paperAccount.closed_trades !== undefined ? paperAccount.closed_trades : '—') +
+      ' | برد: ' + (paperAccount.wins !== undefined ? paperAccount.wins : '—') +
+      ' | باخت: ' + (paperAccount.losses !== undefined ? paperAccount.losses : '—')
+  ];
   const lines = [
-    '📊 وضعیت ذخیره‌شده Breakout V1 Dynamic',
+    '📊 وضعیت Breakout V1 Dynamic — شبیه‌سازی داخلی',
+    'حالت اجرا: PAPER SIMULATION (بدون سفارش‌گذاری صرافی)',
     'وضعیت آخرین اجرا: ' + (snap.run_status || 'نامشخص'),
-    'نوع آخرین اجرا: ' + (isMonitor ? 'Position Monitor (فقط مدیریت پوزیشن؛ بدون ورود)' : 'Bot (تحلیل و بررسی ورود)'),
-    'شروع آخرین اجرا: ' + formatTime_(snap.run_started_at),
-    'پایان آخرین اجرا: ' + formatTime_(snap.run_finished_at),
-    'آخرین پاسخ موفق API: ' + formatTime_(snap.last_api_success_at),
-    'نمادها: ' + (Array.isArray(snap.symbols) ? snap.symbols.join(', ') : '—'),
-    'منبع داده: ' + (snap.signal_data_source || '—'),
-    'تنظیم سفارش‌گذاری Bot در GitHub: ' + boolText(configured),
-    'سفارش‌گذاری در آخرین اجرای Bot: ' + (typeof botSnap.trading_enabled === 'boolean' ? boolText(botSnap.trading_enabled) : 'هنوز اجرای Bot ثبت نشده'),
-    'ورودهای جدید (کنترل دستی /pause): ' + (state.paused ? '⏸️ متوقف' : '✅ فعال'),
-    'آخرین اجرای Bot: ' + (botSnap.run_status
-      ? (botSnap.run_status + ' | ' + formatTime_(botSnap.run_finished_at || botSnap.run_started_at))
-      : (isMonitor
-        ? 'snapshot مستقل Bot از قبل از تفکیک گزارش‌ها موجود نیست؛ از اجرای بعدی Bot ثبت می‌شود'
-        : 'هنوز ثبت نشده')),
-    'فیلتر بازار آرام BTC: ' + calmText,
-    'ADX روزانه BTC: ' + (calm.btc_daily_adx_14 !== undefined ? formatNumber_(calm.btc_daily_adx_14, 2) : '—') +
-      ' | بازده ۳۰روزه: ' + (calm.btc_return_30d_pct !== undefined ? formatNumber_(calm.btc_return_30d_pct, 2) + '%' : '—'),
-    'سیگنال خام / قابل‌اجرای Demo: ' +
-      (entryDiagnostics.raw_signal_count !== undefined ? entryDiagnostics.raw_signal_count : '—') + ' / ' +
-      (entryDiagnostics.demo_eligible_signal_count !== undefined ? entryDiagnostics.demo_eligible_signal_count : '—'),
-    'آخرین پایش پوزیشن: ' + (monitorSnap.run_status
-      ? (monitorSnap.run_status + ' | ' + formatTime_(monitorSnap.run_finished_at || monitorSnap.run_started_at))
-      : 'هنوز ثبت نشده'),
-    'حداکثر ورود جدید در هر اجرا: ' + (limits.max_new_entries_per_run !== undefined ? limits.max_new_entries_per_run : '—'),
-    'سقف Notional کل: ' + (limits.portfolio_max_notional_x !== undefined ? formatNumber_(limits.portfolio_max_notional_x, 4) + 'x' : '—'),
-    'ریسک تنظیمی هر پوزیشن: ' + (limits.risk_per_position_pct !== undefined ? formatNumber_(limits.risk_per_position_pct, 4) + '%' : '—'),
-    'بودجه مارجین: ' + (limits.portfolio_margin_budget_pct !== undefined ? formatNumber_(limits.portfolio_margin_budget_pct, 2) + '%' : '—'),
-    'سقف اهرم صرافی: ' + (limits.max_exchange_leverage_cap !== undefined ? formatNumber_(limits.max_exchange_leverage_cap, 2) + 'x' : '—'),
+    'نوع آخرین اجرا: ' + (isMonitor ? 'مدیریت دستی پوزیشن‌های ذخیره‌شده' : 'تحلیل و مدیریت چهارساعته'),
+    'شروع: ' + formatTime_(snap.run_started_at),
+    'پایان: ' + formatTime_(snap.run_finished_at),
+    'منبع داده: ' + (snap.signal_data_source || botSnap.signal_data_source || 'Binance Spot public OHLCV'),
+    'شبیه‌سازی ورود: ' + boolText(snap.paper_trading_enabled !== undefined ? snap.paper_trading_enabled : botSnap.paper_trading_enabled),
+    'توقف ورود جدید: ' + (state.paused ? '⏸️ بله' : 'خیر'),
+    '',
+    '💰 حساب شبیه‌سازی',
+    accountLines.join('\n'),
+    '',
+    '📐 آمار استراتژی',
+    'سیگنال خام: ' + (diagnostics.raw_signal_count !== undefined ? diagnostics.raw_signal_count : '—'),
+    'کاندید ورود شبیه‌سازی: ' + (diagnostics.paper_eligible_signal_count !== undefined ? diagnostics.paper_eligible_signal_count : '—'),
+    'کاندید مسدود/ردشده: ' + (diagnostics.blocked_signals_count !== undefined ? diagnostics.blocked_signals_count : '—'),
+    'ورودی‌های جدید در آخرین اجرا: ' + (diagnostics.new_entries_this_run !== undefined ? diagnostics.new_entries_this_run : snap.new_entries_this_run !== undefined ? snap.new_entries_this_run : '—'),
     'حداکثر پوزیشن هم‌زمان: ' + (limits.max_open_positions !== undefined ? limits.max_open_positions : '—'),
-    'آخرین ثبت پایگاه داده: ' + formatTime_(state.updated_at),
-    'رویدادهای گزارش اخیر: ' + (snap.report_delivery ? (snap.report_delivery.events_saved + '/' + snap.report_delivery.events_received) : 'تأیید نشده'),
+    'حداکثر ورودی در هر اجرا: ' + (limits.max_new_entries_per_run !== undefined ? limits.max_new_entries_per_run : '—'),
+    'ریسک بودجه‌ای هر پوزیشن: ' + (limits.risk_per_position_pct !== undefined ? formatNumber_(limits.risk_per_position_pct, 3) + '%' : '—'),
+    'سقف Notional کل: ' + (limits.portfolio_max_notional_x !== undefined ? formatNumber_(limits.portfolio_max_notional_x, 3) + 'x Equity' : '—'),
+    'لغزش فرضی ورود/خروج: ' + (snap.paper_slippage_bps !== undefined ? formatNumber_(snap.paper_slippage_bps, 2) : '—') + ' bps',
+    'آخرین کندل بسته‌شدهٔ 4H: ' + formatTime_(snap.last_closed_4h_bar_ms),
+    'آخرین ثبت داده: ' + formatTime_(state.updated_at),
+    'گزارش رویدادها: ' + (snap.report_delivery ? (snap.report_delivery.events_saved + '/' + snap.report_delivery.events_received) : 'تأیید نشده'),
     'وضعیت اعلان Telegram: ' + (snap.report_delivery ? snap.report_delivery.notification_status : 'تأیید نشده')
   ];
 
-  const perSymbol = snap.symbol_status || {};
-  Object.keys(perSymbol).slice(0, 10).forEach(symbol => {
-    const s = perSymbol[symbol] || {};
-    const pos = s.position;
-    lines.push('\n' + symbol + ' — آخرین کندل کامل: ' + formatTime_(s.last_closed_candle));
-    lines.push('آخرین کندل پردازش‌شده: ' + formatTime_(s.last_processed_candle) + ' | سرمایه مدل: ' + formatNumber_(s.strategy_equity, 2));
-    if (pos) lines.push('پوزیشن شناخته‌شده: ' + pos.side + ' | ورود ' + formatNumber_(pos.entry_price) + ' | حد ' + formatNumber_(pos.current_stop));
-    if (s.reconciliation_pending) lines.push('⚠️ تطبیق تاریخچه خروج در انتظار است.');
+  const positions = ledger.positions && typeof ledger.positions === 'object' ? ledger.positions : {};
+  Object.keys(positions).slice(0, 10).forEach(symbol => {
+    const p = positions[symbol] || {};
+    lines.push('\n' + symbol + ' — ' + (p.side || '—') +
+      ' | ورود: ' + formatNumber_(p.entry_price) +
+      ' | حد: ' + formatNumber_(p.trail !== undefined ? p.trail : p.sl_px) +
+      ' | حجم: ' + formatNumber_(p.qty));
   });
-
-  lines.push('\nℹ️ تنظیم سفارش‌گذاری GitHub نشان‌دهندهٔ وضعیت پیکربندی Bot است؛ Position Monitor همیشه مسیر ورود جدید را غیرفعال نگه می‌دارد. این اطلاعات از snapshot ذخیره‌شده است، نه داده زنده صرافی.');
+  const ignored = Number((botSnap && botSnap.legacy_exchange_trades_ignored) || snap.legacy_exchange_trades_ignored || 0);
+  if (ignored > 0) lines.push('\n⚠️ ' + ignored + ' رکورد قدیمی خارج از دفتر شبیه‌سازی شناسایی شد؛ به دفتر Paper منتقل یا مدیریت نشده است.');
+  lines.push('\nقیمت‌گذاری، PnL و مدیریت حدها با OHLCV کندل‌های بسته‌شدهٔ چهارساعته انجام می‌شود؛ هیچ قیمت لحظه‌ای یا سفارش صرافی برای مدیریت پوزیشن درخواست نمی‌شود.');
   return lines.join('\n');
 }
-
 function executeTelegramCommand_(raw) {
   const parts = raw.split(/\s+/);
   const command = String(parts[0] || '').split('@')[0].toLowerCase();
