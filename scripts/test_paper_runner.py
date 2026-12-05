@@ -7,6 +7,7 @@ from paper_runner import (
     bar_exit_fill,
     initial_paper_ledger,
     paper_position_size,
+    remaining_stop_risk,
     to_candles,
 )
 from strategy import Candle
@@ -94,6 +95,27 @@ class PaperExecutionTests(unittest.TestCase):
         sized = paper_position_size(1000.0, opened, "Buy", 100.0, 95.0, settings, min_notional=1)
         self.assertAlmostEqual(sized["risk_budget_usdt"], 20.0)
         self.assertAlmostEqual(sized["notional_budget_usdt"], 1000.0)
+        self.assertAlmostEqual(sized["qty"], 4.0)
+
+    def test_profitable_long_and_short_trailing_stops_have_no_downside_risk(self):
+        long = {"side": "Buy", "qty": 2.0, "entry_price": 100.0, "trail": 110.0}
+        short = {"side": "Sell", "qty": 2.0, "entry_price": 100.0, "trail": 90.0}
+        self.assertEqual(remaining_stop_risk(long), 0.0)
+        self.assertEqual(remaining_stop_risk(short), 0.0)
+
+    def test_profit_locked_stop_does_not_consume_new_position_risk_budget(self):
+        settings = {
+            "max_open_positions": 2,
+            "portfolio_risk_pct": 4.0,
+            "portfolio_max_notional_x": 2.0,
+        }
+        opened = {
+            "ETHUSDT": {
+                "side": "Buy", "qty": 4.0, "entry_price": 100.0, "trail": 115.0, "sl_px": 95.0,
+            }
+        }
+        sized = paper_position_size(1000.0, opened, "Buy", 100.0, 95.0, settings, min_notional=1)
+        self.assertAlmostEqual(sized["risk_budget_usdt"], 20.0)
         self.assertAlmostEqual(sized["qty"], 4.0)
 
     def test_minimum_notional_blocks_tiny_simulated_position(self):
