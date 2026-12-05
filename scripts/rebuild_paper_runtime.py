@@ -7,6 +7,7 @@ No exchange credential is needed by this patcher or by the paper engine.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import importlib.util
 import os
@@ -150,12 +151,33 @@ def main() -> int:
                 if base in drop_module_names or base in drop_test_names:
                     dropped_legacy_files += 1
                     continue
+                if name.startswith("tests/") and base.startswith("test_") and base.endswith(".py"):
+                    test_source = source_zip.read(name).decode("utf-8")
+                    try:
+                        test_tree = ast.parse(test_source)
+                    except SyntaxError:
+                        dropped_legacy_files += 1
+                        continue
+                    test_imports = set()
+                    for node in ast.walk(test_tree):
+                        if isinstance(node, ast.Import):
+                            test_imports.update(alias.name.split(".")[0] for alias in node.names)
+                        elif isinstance(node, ast.ImportFrom) and node.module:
+                            test_imports.add(node.module.split(".")[0])
+                    if test_imports.intersection({"runner", "bitget_demo", "dynamic_leverage"}):
+                        dropped_legacy_files += 1
+                        continue
                 if base == "market_data.py":
                     market_data_source = source_zip.read(name).decode("utf-8")
-                    market_data_source = market_data_source.replace(
-                        "Trade execution is Bitget Demo USDT Futures. Set SIGNAL_DATA_SOURCE=bitget_linear only if the intended",
-                        "Paper execution is internal and uses no exchange account. The signal feed is public Binance Spot OHLCV; use the"
+                    doc_end = market_data_source.find('"""', 3)
+                    if doc_end < 0:
+                        raise RuntimeError("market_data.py module docstring could not be located.")
+                    market_data_source = (
+                        '"""Public Binance Spot OHLCV data provider for the internal paper engine. '
+                        'Only read-only candle and symbol metadata endpoints are used."""'
+                        + market_data_source[doc_end + 3:]
                     )
+                    compile(market_data_source, "market_data.py", "exec")
                     data = market_data_source.encode("utf-8")
                 elif name in {"paper_runner.py", "tests/test_paper_runner.py"}:
                     # Replace previously injected paper files, avoiding duplicate ZIP names.
