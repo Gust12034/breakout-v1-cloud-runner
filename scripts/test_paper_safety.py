@@ -18,7 +18,14 @@ forbidden_paper = (
 for token in forbidden_paper:
     if token in PAPER:
         raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
+if "CALM_MARKET_FILTER_ENABLED" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
+    raise SystemExit("[FAIL] Default BTC Calm Market thresholds are missing.")
+if "calm_filter.get(\"allowed\") is not True" not in PAPER:
+    raise SystemExit("[FAIL] Calm Market gate is not fail-closed for new entries.")
+if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not True'):
+    raise SystemExit("[FAIL] Calm Market gate is applied before existing-position management.")
 print("[PASS] Paper engine has no exchange execution client or order API.")
+print("[PASS] BTC Calm Market filter is enabled by default, fail-closed, and entry-only.")
 
 for label, workflow in (("Bot", BOT), ("Position Monitor", MONITOR)):
     for secret in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET", "BITGET_DEMO_API_PASSPHRASE"):
