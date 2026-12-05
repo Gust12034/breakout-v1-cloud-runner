@@ -106,6 +106,94 @@ def latest_daily_adx(candles: list[Candle], cfg: StrategyConfig) -> Optional[flo
     return None
 
 
+def evaluate_calm_market_filter(
+    daily_candles: list[Candle],
+    cfg: StrategyConfig,
+    *,
+    enabled: bool = True,
+    adx_max: float = 25.0,
+    max_abs_30d_return_pct: float = 10.0,
+) -> dict[str, Any]:
+    """Apply the global BTC calm-market entry gate on completed daily candles only.
+
+    The gate is intentionally separate from Pine signal generation. When enabled,
+    new entries are allowed only if BTC daily ADX is strictly below adx_max and
+    the absolute 30-day return is no greater than max_abs_30d_return_pct.
+    Any missing/invalid input fails closed for new entries; position management
+    remains independent of this decision.
+    """
+    adx_max = finite_number(adx_max, "CALM_MARKET_ADX_MAX")
+    max_abs_30d_return_pct = finite_number(
+        max_abs_30d_return_pct, "CALM_MARKET_MAX_ABS_30D_RETURN_PCT"
+    )
+    if adx_max <= 0 or max_abs_30d_return_pct < 0:
+        raise ValueError("Calm Market thresholds must be positive (return threshold may be zero)")
+
+    result: dict[str, Any] = {
+        "enabled": bool(enabled),
+        "ready": not enabled,
+        "allowed": not enabled,
+        "reason": "disabled" if not enabled else "not_evaluated",
+        "symbol": "BTCUSDT",
+        "timeframe": "1D",
+        "adx_max_exclusive": adx_max,
+        "max_abs_30d_return_pct": max_abs_30d_return_pct,
+        "source": "last_fully_closed_BTC_daily_candles",
+    }
+    if not enabled:
+        return result
+
+    # 31 completed daily closes are needed for a true 30-calendar-day close-to-close return.
+    minimum = max(31, cfg.adx_di_len + cfg.adx_smoothing + 2)
+    if len(daily_candles) < minimum:
+        result.update({
+            "ready": False,
+            "allowed": False,
+            "reason": "insufficient_completed_BTC_daily_candles",
+            "required_daily_candles": minimum,
+            "available_daily_candles": len(daily_candles),
+        })
+        return result
+
+    adx = latest_daily_adx(daily_candles, cfg)
+    last_close = finite_number(daily_candles[-1].close, "BTC latest daily close")
+    reference_close = finite_number(daily_candles[-31].close, "BTC 30-day reference close")
+    if adx is None or not math.isfinite(float(adx)) or last_close <= 0 or reference_close <= 0:
+        result.update({
+            "ready": False,
+            "allowed": False,
+            "reason": "invalid_BTC_daily_ADX_or_30d_return_input",
+        })
+        return result
+
+    return_pct = (last_close / reference_close - 1.0) * 100.0
+    if not math.isfinite(return_pct):
+        result.update({
+            "ready": False,
+            "allowed": False,
+            "reason": "non_finite_BTC_30d_return",
+        })
+        return result
+
+    adx_ok = float(adx) < adx_max
+    return_ok = abs(return_pct) <= max_abs_30d_return_pct
+    allowed = adx_ok and return_ok
+    result.update({
+        "ready": True,
+        "allowed": allowed,
+        "reason": "passed" if allowed else (
+            "BTC_daily_ADX_at_or_above_threshold" if not adx_ok else "BTC_abs_30d_return_above_threshold"
+        ),
+        "btc_daily_adx": float(adx),
+        "btc_30d_return_pct": return_pct,
+        "btc_abs_30d_return_pct": abs(return_pct),
+        "adx_ok": adx_ok,
+        "return_ok": return_ok,
+        "last_completed_daily_bar_start_ms": daily_candles[-1].start_ms,
+    })
+    return result
+
+
 def adverse_price(price: float, side: str, slippage_bps: float, *, opening: bool) -> float:
     """Apply adverse execution slippage; side is the position direction."""
     rate = slippage_bps / 10_000.0
