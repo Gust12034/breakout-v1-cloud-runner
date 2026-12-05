@@ -387,7 +387,7 @@ assert.equal(stateAfterMonitor.monitor_snapshot.report_delivery.notification_sta
 const statusText = context.buildStatusMessage_(stateAfterMonitor);
 assert.ok(statusText.includes('PAPER SIMULATION (بدون سفارش‌گذاری صرافی)'));
 assert.ok(statusText.includes('مدیریت دستی پوزیشن‌های ذخیره‌شده'));
-assert.ok(statusText.includes('Equity مدل: 10005 USDT'));
+assert.ok(statusText.includes('Equity مدل: 10,005 USDT'));
 assert.ok(statusText.includes('PnL شناور: 6 USDT'));
 assert.ok(statusText.includes('سیگنال خام: 3'));
 assert.ok(statusText.includes('حداکثر پوزیشن هم‌زمان: 7'));
