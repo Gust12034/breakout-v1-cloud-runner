@@ -271,7 +271,6 @@ const reportSnapshot = {
   paper_account: { initial_capital: 10000, cash_balance: 9999, equity: 10005, realized_pnl: -1, unrealized_pnl: 6, fees_paid: 1, open_positions: 1, closed_trades: 2, wins: 1, losses: 1 },
   entry_diagnostics: { raw_signal_count: 3, paper_eligible_signal_count: 1, blocked_signals_count: 2, new_entries_this_run: 1 },
   paper_positions: ['BTCUSDT'],
-  paper_slippage_bps: 10,
   run_started_at: '2026-11-26 10:00:00 UTC',
   run_finished_at: '2026-11-26 10:00:45 UTC',
   analyze_top_coins: true,
@@ -352,6 +351,7 @@ setTelegramFailure(false);
 const monitorSnapshot = {
   run_status: 'success',
   run_mode: 'position_monitor',
+  paper_slippage_bps: 10,
   run_started_at: '2026-11-26 10:05:00 UTC',
   run_finished_at: '2026-11-26 10:05:08 UTC',
   trading_enabled: false,
@@ -408,7 +408,7 @@ const suppressedResponse = context.handleReport_({
   strategy_state: { symbols: {} },
   snapshot: {
     run_status: 'success',
-    run_mode: 'four_hour_analysis_and_execution',
+    run_mode: 'four_hour_analysis_and_paper_execution',
     run_started_at: '2026-11-26 10:10:00 UTC',
     run_finished_at: '2026-11-26 10:10:05 UTC',
     trading_enabled: false,
