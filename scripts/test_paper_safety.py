@@ -18,7 +18,7 @@ forbidden_paper = (
 for token in forbidden_paper:
     if token in PAPER:
         raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
-if "CALM_MARKET_FILTER_ENABLED" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
+if "calm_market_filter_enabled" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
     raise SystemExit("[FAIL] Default BTC Calm Market thresholds are missing.")
 if "calm_filter.get(\"allowed\") is not True" not in PAPER:
     raise SystemExit("[FAIL] Calm Market gate is not fail-closed for new entries.")
