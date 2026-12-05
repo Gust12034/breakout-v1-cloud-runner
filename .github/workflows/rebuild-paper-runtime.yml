@@ -85,17 +85,31 @@ jobs:
           python -m compileall -q .
           python -m unittest discover -s tests -v
 
-      - name: Commit only encrypted runtime and checksum
+      - name: Publish only a runtime built from current paper sources
         shell: bash
         run: |
+          set -euo pipefail
+          cp private_bundle/bot_payload.bin "$RUNNER_TEMP/verified-paper-payload.bin"
+          cp private_bundle/PAYLOAD_SHA256.txt "$RUNNER_TEMP/verified-paper-payload.sha256"
+
+          git fetch origin main
+          if ! git diff --quiet "$GITHUB_SHA" origin/main -- \
+              scripts/paper_runner.py scripts/test_paper_runner.py scripts/rebuild_paper_runtime.py; then
+            echo "::error::Paper runtime sources changed while this validation was running. The stale encrypted build was not published."
+            exit 1
+          fi
+
+          # Move the working tree to the latest main without trying to merge binary ciphertext.
+          git reset --hard origin/main
+          cp "$RUNNER_TEMP/verified-paper-payload.bin" private_bundle/bot_payload.bin
+          cp "$RUNNER_TEMP/verified-paper-payload.sha256" private_bundle/PAYLOAD_SHA256.txt
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add private_bundle/bot_payload.bin private_bundle/PAYLOAD_SHA256.txt
           if git diff --cached --quiet; then
-            echo "Encrypted runtime already matches the paper-only engine."
+            echo "The latest main already contains the validated paper runtime."
           else
             git commit -m "Switch encrypted runtime to internal paper simulation"
-            git fetch origin main
-            git rebase origin/main
             git push origin HEAD:main
           fi
