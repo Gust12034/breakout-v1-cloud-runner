@@ -47,6 +47,10 @@ def run(root: Path) -> None:
     active_entry = ast.unparse(entry)
     require("from paper_runner import main as paper_main" in active_entry and "return paper_main()" in active_entry,
             "Pass 1: the only active runner entrypoint delegates to paper_runner.")
+    require(not (root / "bitget_demo.py").exists() and not (root / "dynamic_leverage.py").exists(),
+            "Pass 1: legacy Bitget order client and dynamic-exchange-leverage module are absent from runtime.")
+    require("BitgetDemo" not in runner_text and "create_market_order" not in runner_text,
+            "Pass 1: runner.py contains no exchange execution or order-placement logic.")
     require(not ({"bitget_demo", "ccxt", "binance"} & imports_from(paper_ast)),
             "Pass 1: paper_runner imports no exchange SDK/client module.")
     require("BinanceSpotData" in imports_from(paper_ast) and "get_klines" in paper_text,
