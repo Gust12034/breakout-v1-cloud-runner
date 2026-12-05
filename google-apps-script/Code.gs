@@ -963,7 +963,7 @@ function executeTelegramCommand_(raw) {
   const command = String(parts[0] || '').split('@')[0].toLowerCase();
   const args = parts.slice(1);
   if (command === '/start' || command === '/help') {
-    return '🤖 کنترل Breakout V1 Dynamic\n\n/status — آخرین وضعیت ذخیره‌شده\n/positions — پوزیشن‌های باز ثبت‌شده\n/trades [تعداد] — معاملات بسته‌شده\n/trades page [شماره] — صفحه تاریخچه\n/events [تعداد] — رویدادهای اخیر\n/events page [شماره] — صفحه رویدادها\n/notifications — نمایش تنظیمات اعلان‌ها\n/notify <گروه> on|off — روشن/خاموش‌کردن یک گروه اعلان\n/notify all on|off — روشن/خاموش‌کردن همهٔ اعلان‌ها\n/pause — توقف ورودهای جدید\n/resume — فعال‌کردن ورودهای جدید\n\nگروه‌ها: critical, trades, market, execution, summary, lifecycle';
+    return '🤖 کنترل Breakout V1 Dynamic — شبیه‌سازی داخلی\n\n/status — آخرین وضعیت حساب Paper\n/positions — پوزیشن‌های باز شبیه‌سازی‌شده\n/trades [تعداد] — معاملات بسته‌شده\n/trades page [شماره] — صفحه تاریخچه\n/events [تعداد] — رویدادهای اخیر\n/events page [شماره] — صفحه رویدادها\n/notifications — نمایش تنظیمات اعلان‌ها\n/notify <گروه> on|off — روشن/خاموش‌کردن یک گروه اعلان\n/notify all on|off — روشن/خاموش‌کردن همهٔ اعلان‌ها\n/pause — توقف ورودهای جدید\n/resume — فعال‌کردن ورودهای جدید\n\nگروه‌ها: critical, trades, market, execution, summary, lifecycle';
   }
   if (command === '/status') {
     return buildStatusMessage_(getBotState_());
@@ -995,12 +995,18 @@ function executeTelegramCommand_(raw) {
     if (!rows.length) return 'هیچ پوزیشن بازی در پایگاه داده ثبت نشده است.';
     return '📍 پوزیشن‌های باز ثبت‌شده در Google Sheets\n\n' + rows.map((p, i) => {
       const d = safeJsonParse_(p.data_json, {});
-      return (i + 1) + ') ' + p.symbol + ' ' + p.side + '\n' +
+      const mark = asNumberOrNull_(d.last_mark_price);
+      const entry = asNumberOrNull_(p.entry_price);
+      const qty = asNumberOrNull_(p.qty);
+      const signedPnl = mark !== null && entry !== null && qty !== null
+        ? (String(p.side) === 'Buy' ? (mark - entry) * qty : (entry - mark) * qty)
+        : null;
+      return (i + 1) + ') ' + p.symbol + ' ' + p.side + ' — PAPER\n' +
         'حجم: ' + formatNumber_(p.qty) + ' | ورود: ' + formatNumber_(p.entry_price) + '\n' +
         'حد ضرر اولیه: ' + formatNumber_(p.initial_stop) + ' | حد فعلی: ' + formatNumber_(p.current_stop) + '\n' +
-        'حد سود: ' + formatNumber_(p.target) + ' | اهرم آخرین گزارش: ' + formatNumber_(d.leverage_last_seen) + 'x\n' +
-        'قیمت مرجع آخرین گزارش: ' + formatNumber_(d.mark_price_last_seen) + '\n' +
-        'PnL شناور آخرین گزارش: ' + formatNumber_(d.unrealised_pnl_last_seen, 4) + ' USDT\n' +
+        'حد سود مدل: ' + formatNumber_(p.target) + '\n' +
+        'آخرین Close کندل 4H: ' + formatNumber_(mark) + '\n' +
+        'PnL شناور مدل: ' + formatNumber_(signedPnl, 4) + ' USDT\n' +
         'زمان ورود: ' + formatTime_(p.opened_at_ms) + '\nشناسه: ' + p.position_id;
     }).join('\n\n');
   }
@@ -1016,8 +1022,8 @@ function executeTelegramCommand_(raw) {
     if (!rows.length) return 'این صفحه خالی است؛ تعداد کل صفحات: ' + pages;
     return '📚 تاریخچه معاملات بسته‌شده — صفحه ' + page + '/' + pages + '\nنمایش ' + rows.length + ' مورد از ' + all.length + '\n\n' + rows.map((p, i) =>
       ((page - 1) * n + i + 1) + ') ' + p.symbol + ' ' + p.side + '\nورود: ' + formatNumber_(p.entry_price) + ' → خروج: ' + formatNumber_(p.exit_price) + '\n' +
-      'حجم: ' + formatNumber_(p.qty) + ' | PnL مدل: ' + formatNumber_(p.net_pnl_model, 4) + ' USDT\n' +
-      'PnL گزارش صرافی: ' + formatNumber_(p.exchange_closed_pnl, 4) + ' USDT\nعلت: ' + (p.exit_reason || '—') + '\nبسته‌شدن: ' + formatTime_(p.closed_at_ms)
+      'حجم: ' + formatNumber_(p.qty) + ' | سود/زیان خالص مدل: ' + formatNumber_(p.net_pnl_model, 4) + ' USDT\n' +
+      'علت خروج: ' + (p.exit_reason || '—') + '\nبسته‌شدن: ' + formatTime_(p.closed_at_ms)
     ).join('\n\n');
   }
   if (command === '/events') {
@@ -1039,7 +1045,7 @@ function executeTelegramCommand_(raw) {
       const message = paused ? 'کاربر ورودهای جدید را با /pause متوقف کرد.' : 'کاربر ورودهای جدید را با /resume فعال کرد.';
       saveEvent_({ kind: paused ? 'manual_pause' : 'manual_resume', message: message, payload: {} });
       return paused
-        ? '⏸️ ورودهای جدید در اجرای بعدی متوقف می‌شوند. مدیریت پوزیشن‌های باز ادامه می‌یابد و حد ضرر ثبت‌شده در صرافی حذف نمی‌شود.'
+        ? '⏸️ ورودهای جدید در اجرای بعدی متوقف می‌شوند. مدیریت پوزیشن‌های شبیه‌سازی‌شده در اجرای بعدی Bot و با کندل بسته‌شدهٔ چهارساعته ادامه می‌یابد.'
         : '▶️ ورودهای جدید در اجرای بعدی دوباره فعال می‌شوند.';
     } finally { lock.releaseLock(); }
   }
