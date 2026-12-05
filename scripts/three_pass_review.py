@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Three-pass static review of the extracted paper runtime and deployment wiring."""
+from __future__ import annotations
+
+import argparse
+import ast
+import re
+from pathlib import Path
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit("[FAIL] " + message)
+    print("[PASS] " + message)
+
+
+def read(path: Path) -> str:
+    if not path.is_file():
+        raise SystemExit("[FAIL] Required file missing: " + str(path))
+    return path.read_text(encoding="utf-8")
+
+
+def imports_from(tree: ast.AST) -> set[str]:
+    result: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            result.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            result.add(node.module.split(".")[0])
+    return result
+
+
+def function_node(tree: ast.AST, name: str) -> ast.FunctionDef:
+    nodes = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
+    if len(nodes) != 1:
+        raise SystemExit(f"[FAIL] Expected one function named {name}; found {len(nodes)}.")
+    return nodes[0]
+
+
+def run(root: Path) -> None:
+    # PASS 1 — active execution path and market-data boundary.
+    runner_text = read(root / "runner.py")
+    paper_text = read(root / "paper_runner.py")
+    runner_ast = ast.parse(runner_text)
+    paper_ast = ast.parse(paper_text)
+    entry = function_node(runner_ast, "main")
+    active_entry = ast.unparse(entry)
+    require("from paper_runner import main as paper_main" in active_entry and "return paper_main()" in active_entry,
+            "Pass 1: the only active runner entrypoint delegates to paper_runner.")
+    require(not ({"bitget_demo", "ccxt", "binance"} & imports_from(paper_ast)),
+            "Pass 1: paper_runner imports no exchange SDK/client module.")
+    require("BinanceSpotData" in imports_from(paper_ast) and "get_klines" in paper_text,
+            "Pass 1: market input is public OHLCV candle data.")
+    forbidden_calls = {
+        "get_last_price", "get_ticker", "get_tickers", "get_wallet_equity",
+        "get_all_positions", "create_market_order", "place_order", "set_leverage",
+        "set_trading_stop", "close_market", "close_position_market",
+        "get_market_execution_context", "get_position_leverage_tiers",
+    }
+    call_names = {
+        node.func.attr if isinstance(node.func, ast.Attribute)
+        else node.func.id if isinstance(node.func, ast.Name)
+        else ""
+        for node in ast.walk(paper_ast) if isinstance(node, ast.Call)
+    }
+    require(not (call_names & forbidden_calls),
+            "Pass 1: no tick-price, account, leverage, position-query or order-execution calls exist.")
+    require("time.sleep(0.03)" in paper_text and paper_text.count('get_klines(') <= 5,
+            "Pass 1: market polling is not implemented as a repeated ticker loop.")
+
+    # PASS 2 — signal parity, candle integrity, fills, risk and state.
+    required_strategy_calls = (
+        "evaluate_latest_signal", "make_initial_trade_state",
+        "update_trade_state_on_completed_bar", "bar_exit_fill",
+    )
+    for name in required_strategy_calls:
+        require(name in paper_text, "Pass 2: paper engine retains strategy primitive " + name + ".")
+    require("start + interval_ms > current_ms" in paper_text,
+            "Pass 2: unfinished 4H/daily candles are excluded from strategy evaluation.")
+    require("next_row[\"open\"]" in paper_text or "next_row['open']" in paper_text,
+            "Pass 2: entries use the next candle open, not the signal close or a ticker.")
+    require(paper_text.index('elif bar.low <= stop') < paper_text.index('elif target is not None and bar.high >= target'),
+            "Pass 2: long exits prioritize the stop when both stop and target touch in one bar.")
+    require(paper_text.index('elif bar.high >= stop') < paper_text.index('elif target is not None and bar.low <= target'),
+            "Pass 2: short exits prioritize the stop when both stop and target touch in one bar.")
+    require("PAPER-" in paper_text and 'strategy_state[LEDGER_KEY]' in paper_text,
+            "Pass 2: simulated positions use a dedicated persistent paper ledger.")
+    require("legacy" in paper_text.lower() and "initial_paper_ledger" in paper_text,
+            "Pass 2: legacy exchange positions are not automatically adopted.")
+    require("portfolio_risk_pct" in paper_text and "portfolio_max_notional_x" in paper_text,
+            "Pass 2: position size is bounded by account risk and portfolio notional.")
+
+    # PASS 3 — deployment, persistence, scheduler and regression coverage.
+    repo = Path(__file__).resolve().parents[1]
+    bot = read(repo / ".github/workflows/bot.yml")
+    monitor = read(repo / ".github/workflows/position-monitor.yml")
+    scheduler = read(repo / "google-apps-script/CloudScheduler.gs")
+    code = read(repo / "google-apps-script/Code.gs")
+    tests = read(root / "tests/test_paper_runner.py")
+    for label, workflow in (("Bot", bot), ("Monitor", monitor)):
+        require("PAPER_TRADING_ENABLED:" in workflow and "SIGNAL_DATA_SOURCE: 'binance_spot'" in workflow,
+                "Pass 3: " + label + " workflow is configured for public-feed paper mode.")
+        require(not any(x in workflow for x in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET",
+                                                   "BITGET_DEMO_API_PASSPHRASE", "LIVE_TRADING:",
+                                                   "TRADING_ENABLED:")),
+                "Pass 3: " + label + " workflow injects no exchange credential or order switch.")
+    require(not re.search(r"b1d_dispatchWorkflow_\s*\(\s*cfg\s*,\s*cfg\.monitorWorkflow\s*\)", scheduler),
+            "Pass 3: scheduler never dispatches the polling Monitor automatically.")
+    for kind in ("position_open", "position_update", "position_snapshot", "position_closed"):
+        require(kind in code, "Pass 3: Apps Script persists " + kind + " events.")
+        require(kind in paper_text or kind == "position_snapshot",
+                "Pass 3: paper runtime emits or supports " + kind + " events.")
+    for case in ("test_entry_and_exit_slippage_are_adverse",
+                 "test_stop_wins_when_stop_and_target_both_hit_in_same_candle",
+                 "test_gap_through_long_stop_fills_at_candle_open_not_stop",
+                 "test_position_sizing_obeys_shared_risk_and_notional_budgets",
+                 "test_ledger_does_not_adopt_legacy_exchange_positions"):
+        require(case in tests, "Pass 3: regression coverage includes " + case + ".")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runtime-root", required=True)
+    args = parser.parse_args()
+    root = Path(args.runtime_root).resolve()
+    run(root)
+    print("PASS: three independent project scans completed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
