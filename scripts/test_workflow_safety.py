@@ -15,6 +15,12 @@ def require(condition: bool, description: str) -> None:
 
 for name, source in (("Bot", BOT), ("Position Monitor", MONITOR)):
     require("PAPER_TRADING_ENABLED:" in source, name + " exposes the internal paper-mode switch")
+    require("CALM_MARKET_FILTER_ENABLED: ${{ vars.CALM_MARKET_FILTER_ENABLED || 'true' }}" in source,
+            name + " keeps the Calm Market gate enabled by default")
+    require("CALM_MARKET_ADX_MAX: ${{ vars.CALM_MARKET_ADX_MAX || '25.0' }}" in source,
+            name + " uses the BTC daily ADX <25 threshold by default")
+    require("CALM_MARKET_MAX_ABS_30D_RETURN_PCT: ${{ vars.CALM_MARKET_MAX_ABS_30D_RETURN_PCT || '10.0' }}" in source,
+            name + " uses the BTC absolute 30-day return <=10% threshold by default")
     require("SIGNAL_DATA_SOURCE: 'binance_spot'" in source, name + " uses public Binance Spot OHLCV")
     require("BITGET_DEMO_API_KEY" not in source, name + " does not receive a Bitget API key")
     require("BITGET_DEMO_API_SECRET" not in source, name + " does not receive a Bitget API secret")
