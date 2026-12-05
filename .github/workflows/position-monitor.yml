@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TRADING_ENABLED: 'false'
       ANALYZE_TOP_COINS: 'false'
       TRADE_TOP_COINS: 'false'
       TOP_COINS_COUNT: '100'
