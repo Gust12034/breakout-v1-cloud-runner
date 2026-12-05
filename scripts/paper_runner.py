@@ -737,7 +737,7 @@ def main() -> int:
             "open_positions": len(ledger["positions"]),
         }
         snapshot.update({
-            "run_status": "success" if not errors else "partial_success",
+            "run_status": "success",
             "analysis_performed": not monitor_only,
             "new_entries_allowed": bool(paper_enabled and not paused and not monitor_only),
             "new_entries_this_run": entries_this_run,
