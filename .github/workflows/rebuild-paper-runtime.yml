@@ -8,6 +8,12 @@ on:
       - "scripts/test_paper_runner.py"
       - "scripts/rebuild_paper_runtime.py"
       - "scripts/test_paper_safety.py"
+      - "scripts/test_workflow_safety.py"
+      - "scripts/verify_report.py"
+      - ".github/workflows/bot.yml"
+      - ".github/workflows/position-monitor.yml"
+      - "google-apps-script/Code.gs"
+      - "google-apps-script/CloudScheduler.gs"
       - ".github/workflows/rebuild-paper-runtime.yml"
   workflow_dispatch:
 
