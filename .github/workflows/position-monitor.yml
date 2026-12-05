@@ -1,4 +1,4 @@
-name: Breakout V1 Dynamic Bitget Classic Demo Position Monitor
+name: Breakout V1 Dynamic Internal Paper Position Manager
 
 on:
   workflow_dispatch:
@@ -7,12 +7,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: breakout-v1d-bitget-classic-demo-${{ github.ref }}
+  group: breakout-v1d-paper-simulation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   monitor:
-    name: Monitor existing Bitget Classic Demo positions (no market scan, no entries)
+    name: Manage saved paper positions only (no market scan, no entries)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -23,16 +23,14 @@ jobs:
       ALLOW_POSITION_RECOVERY: 'false'
       SYMBOL_PROCESS_DELAY_SEC: '0.12'
       PYTHONUNBUFFERED: '1'
-      LIVE_TRADING: ${{ vars.LIVE_TRADING || 'false' }}
-      BITGET_DEMO_API_KEY: ${{ secrets.BITGET_DEMO_API_KEY }}
-      BITGET_DEMO_API_SECRET: ${{ secrets.BITGET_DEMO_API_SECRET }}
-      BITGET_DEMO_API_PASSPHRASE: ${{ secrets.BITGET_DEMO_API_PASSPHRASE }}
-      BITGET_MARGIN_MODE: ${{ vars.BITGET_MARGIN_MODE || 'isolated' }}
+      PAPER_TRADING_ENABLED: ${{ vars.PAPER_TRADING_ENABLED || 'true' }}
+      PAPER_INITIAL_CAPITAL: ${{ vars.PAPER_INITIAL_CAPITAL || '10000' }}
+      PAPER_SLIPPAGE_BPS: ${{ vars.PAPER_SLIPPAGE_BPS || '10' }}
       GOOGLE_APPS_SCRIPT_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_URL }}
       CONTROL_PLANE_TOKEN: ${{ secrets.CONTROL_PLANE_TOKEN }}
       SYMBOLS: ${{ vars.TRADE_SYMBOLS || vars.SYMBOLS || 'BTCUSDT' }}
       TRADE_SYMBOLS: ${{ vars.TRADE_SYMBOLS || vars.SYMBOLS || 'BTCUSDT' }}
-      SIGNAL_DATA_SOURCE: 'bitget_linear'
+      SIGNAL_DATA_SOURCE: 'binance_spot'
       LEN_N: ${{ vars.LEN_N || '48' }}
       VOL_MULT: ${{ vars.V1D_VOL_MULT || '1.5' }}
       ADX_MAX: ${{ vars.V1D_ADX_MAX || '0.0' }}
@@ -58,17 +56,6 @@ jobs:
           python -m py_compile scripts/sanitize_runner_log.py scripts/verify_report.py scripts/test_workflow_safety.py scripts/test_log_sanitizer.py
           python scripts/test_log_sanitizer.py
           python scripts/test_workflow_safety.py
-      - name: Validate Demo-only monitor safety
-        shell: bash
-        run: |
-          if [ "$TRADING_ENABLED" != "false" ]; then
-            echo "::error::Position Monitor must keep TRADING_ENABLED=false."
-            exit 1
-          fi
-          if [ "$LIVE_TRADING" != "false" ]; then
-            echo "::error::LIVE_TRADING must remain false; mainnet execution is not supported."
-            exit 1
-          fi
       - name: Install decryptor dependency
         run: python -m pip install --disable-pip-version-check 'cryptography>=42,<50'
       - name: Verify encrypted runtime integrity
@@ -138,12 +125,9 @@ jobs:
         id: run_monitor
         shell: bash
         env:
-          BOT_TRADING_ENABLED: ${{ vars.TRADING_ENABLED || 'false' }}
           MAX_NEW_ENTRIES_PER_RUN: ${{ vars.MAX_NEW_ENTRIES_PER_RUN || '4' }}
           PORTFOLIO_MAX_NOTIONAL_X: ${{ vars.PORTFOLIO_MAX_NOTIONAL_X || '9.0' }}
           RISK_PER_POSITION_PCT: ${{ vars.RISK_PER_POSITION_PCT || '6.5' }}
-          PORTFOLIO_MARGIN_BUDGET_PCT: ${{ vars.PORTFOLIO_MARGIN_BUDGET_PCT || '100.0' }}
-          MAX_EXCHANGE_LEVERAGE_CAP: ${{ vars.MAX_EXCHANGE_LEVERAGE_CAP || '10.0' }}
         run: |
           set +e
           python "$RUNNER_TEMP/breakout_runtime/runner.py" --monitor-only > "$RUNNER_TEMP/breakout_monitor.log" 2>&1
