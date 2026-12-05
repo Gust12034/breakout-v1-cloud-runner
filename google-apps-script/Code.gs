@@ -13,7 +13,7 @@ const NOTIFICATION_GROUPS = {
       'demo_execution_universe_unavailable', 'demo_execution_universe_empty',
       'symbol_error', 'portfolio_risk_unknown', 'pending_order_preflight_failed',
       'entry_protection_failed', 'order_unconfirmed', 'entry_gap_immediate_close',
-      'recovery_flattened_unprotected', 'calm_market_filter_unavailable'
+      'recovery_flattened_unprotected', 'position_monitor_error', 'market_data_gap'
     ]
   },
   trades: {
@@ -22,19 +22,19 @@ const NOTIFICATION_GROUPS = {
   },
   market: {
     label: 'گزارش تحلیل بازار و فیلتر بازار آرام',
-    kinds: ['top_coins_market_scan', 'calm_market_filter_passed', 'calm_market_filter_blocked']
+    kinds: ['top_coins_market_scan']
   },
   execution: {
     label: 'سیگنال‌ها و دلایل رد/توقف ورود',
     kinds: [
       'signal_dry_run', 'portfolio_entry_blocked', 'order_skipped_min_qty',
       'order_skipped_dynamic_leverage', 'order_skipped_invalid_portfolio_equity',
-      'entry_decision_summary'
+      'entry_decision_summary', 'entry_gap_invalidated', 'stale_signal_window'
     ]
   },
   summary: {
     label: 'خلاصه عملکرد Bot و پایش پوزیشن',
-    kinds: ['portfolio_run_summary', 'position_monitor_summary']
+    kinds: ['portfolio_run_summary', 'position_monitor_summary', 'paper_portfolio_summary']
   },
   lifecycle: {
     label: 'شروع و پایان اجرا',
@@ -517,6 +517,9 @@ function buildReportNotification_(events) {
     position_recovered: 2,
     position_closed: 2,
     top_coins_market_scan: 3,
+    entry_gap_invalidated: 2,
+    market_data_gap: 1,
+    paper_portfolio_summary: 4,
     calm_market_filter_passed: 3,
     calm_market_filter_blocked: 3,
     no_entry_signal: 3,
