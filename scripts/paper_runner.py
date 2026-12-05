@@ -605,7 +605,8 @@ def main() -> int:
                         "position_id": trade["position_id"], "symbol": symbol, "side": trade["side"],
                         "qty": trade["qty"], "entry_price": trade["entry_price"], "initial_stop": trade["sl_px"],
                         "current_stop": trade["trail"], "target": trade.get("tp_px") if trade.get("tp_active") else None,
-                        "tp_active": trade.get("tp_active", False), "opened_at_ms": trade["entry_time_ms"], "paper": True,
+                        "tp_active": trade.get("tp_active", False), "opened_at_ms": trade["entry_time_ms"],
+                        "last_mark_price": latest_prices[symbol], "paper": True,
                     },
                 ))
 
@@ -722,7 +723,8 @@ def main() -> int:
                         "target": target if trade["tp_active"] else None, "tp_active": trade["tp_active"],
                         "entry_time_ms": trade["entry_time_ms"], "opened_at_ms": trade["entry_time_ms"],
                         "signal_bar_start_ms": latest_bar.start_ms, "signal_close": signal["close"],
-                        "entry_fee": entry_fee, "paper": True, "exit_mode": cfg.exit_mode,
+                        "entry_fee": entry_fee, "last_mark_price": raw_open,
+                        "paper": True, "exit_mode": cfg.exit_mode,
                     },
                 ))
                 if entries_this_run >= int(settings["max_new_entries_per_run"]):
