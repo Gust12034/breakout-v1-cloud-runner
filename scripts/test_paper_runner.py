@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import unittest
+
+from paper_runner import (
+    adverse_price,
+    bar_exit_fill,
+    initial_paper_ledger,
+    paper_position_size,
+    to_candles,
+)
+from strategy import Candle
+
+
+class PaperExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.long_trade = {
+            "position_id": "PAPER-BTCUSDT-Buy-1",
+            "side": "Buy",
+            "entry_price": 100.0,
+            "qty": 1.0,
+            "sl_px": 95.0,
+            "trail": 97.0,
+            "tp_px": 110.0,
+            "tp_active": True,
+        }
+
+    def test_entry_and_exit_slippage_are_adverse(self):
+        self.assertAlmostEqual(adverse_price(100.0, "Buy", 10.0, opening=True), 100.1)
+        self.assertAlmostEqual(adverse_price(100.0, "Sell", 10.0, opening=True), 99.9)
+        self.assertAlmostEqual(adverse_price(100.0, "Buy", 10.0, opening=False), 99.9)
+        self.assertAlmostEqual(adverse_price(100.0, "Sell", 10.0, opening=False), 100.1)
+
+    def test_stop_wins_when_stop_and_target_both_hit_in_same_candle(self):
+        bar = Candle(10, 100.0, 112.0, 96.0, 105.0, 1000.0)
+        result = bar_exit_fill(self.long_trade, bar, 0)
+        self.assertEqual(result["reason"], "stop_loss")
+        self.assertEqual(result["raw_price"], 97.0)
+
+    def test_gap_through_long_stop_fills_at_candle_open_not_stop(self):
+        bar = Candle(10, 93.0, 101.0, 92.0, 99.0, 1000.0)
+        result = bar_exit_fill(self.long_trade, bar, 0)
+        self.assertEqual(result["reason"], "stop_gap")
+        self.assertEqual(result["raw_price"], 93.0)
+
+    def test_short_position_stop_gap_and_target(self):
+        short = {"side": "Sell", "trail": 105.0, "tp_px": 90.0, "tp_active": True}
+        gap = bar_exit_fill(short, Candle(10, 108.0, 109.0, 95.0, 100.0, 100), 0)
+        self.assertEqual(gap["reason"], "stop_gap")
+        target = bar_exit_fill(short, Candle(20, 100.0, 103.0, 89.0, 94.0, 100), 0)
+        self.assertEqual(target["reason"], "take_profit")
+        self.assertEqual(target["raw_price"], 90.0)
+
+    def test_completed_candle_filter_excludes_open_candle(self):
+        raw = [
+            {"start_ms": 0, "open": 100, "high": 102, "low": 99, "close": 101, "volume": 10},
+            {"start_ms": 14_400_000, "open": 101, "high": 103, "low": 100, "close": 102, "volume": 11},
+        ]
+        rows = to_candles(raw, 14_400_000, 14_400_001)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].start_ms, 0)
+
+    def test_ledger_does_not_adopt_legacy_exchange_positions(self):
+        state = {"symbols": {"BTCUSDT": {"trade": {"position_id": "old-demo"}}}}
+        ledger = initial_paper_ledger(state, 10_000.0)
+        self.assertEqual(ledger["positions"], {})
+        self.assertIn("symbols", state)
+        self.assertEqual(state["symbols"]["BTCUSDT"]["trade"]["position_id"], "old-demo")
+
+    def test_position_sizing_obeys_shared_risk_and_notional_budgets(self):
+        settings = {
+            "max_open_positions": 2,
+            "portfolio_risk_pct": 4.0,
+            "portfolio_max_notional_x": 2.0,
+        }
+        sized = paper_position_size(1000.0, {}, "Buy", 100.0, 95.0, settings, min_notional=1)
+        self.assertAlmostEqual(sized["risk_budget_usdt"], 20.0)
+        self.assertAlmostEqual(sized["notional_budget_usdt"], 1000.0)
+        self.assertAlmostEqual(sized["qty"], 4.0)
+        self.assertLessEqual(sized["estimated_stop_risk_usdt"], 20.0)
+        self.assertLessEqual(sized["actual_notional_usdt"], 1000.0)
+
+    def test_sizing_respects_remaining_portfolio_exposure(self):
+        settings = {
+            "max_open_positions": 2,
+            "portfolio_risk_pct": 4.0,
+            "portfolio_max_notional_x": 2.0,
+        }
+        opened = {
+            "ETHUSDT": {
+                "qty": 4.0, "entry_price": 100.0, "trail": 95.0, "sl_px": 95.0,
+            }
+        }
+        sized = paper_position_size(1000.0, opened, "Buy", 100.0, 95.0, settings, min_notional=1)
+        self.assertAlmostEqual(sized["risk_budget_usdt"], 20.0)
+        self.assertAlmostEqual(sized["notional_budget_usdt"], 1000.0)
+        self.assertAlmostEqual(sized["qty"], 4.0)
+
+    def test_minimum_notional_blocks_tiny_simulated_position(self):
+        settings = {
+            "max_open_positions": 1,
+            "portfolio_risk_pct": 1.0,
+            "portfolio_max_notional_x": 1.0,
+        }
+        sized = paper_position_size(100.0, {}, "Buy", 100.0, 90.0, settings, min_notional=5)
+        self.assertEqual(sized["qty"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
