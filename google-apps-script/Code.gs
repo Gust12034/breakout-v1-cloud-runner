@@ -22,14 +22,14 @@ const NOTIFICATION_GROUPS = {
   },
   market: {
     label: 'گزارش تحلیل بازار و فیلتر بازار آرام',
-    kinds: ['top_coins_market_scan']
+    kinds: ['top_coins_market_scan', 'calm_market_filter_passed', 'calm_market_filter_blocked']
   },
   execution: {
     label: 'سیگنال‌ها و دلایل رد/توقف ورود',
     kinds: [
       'signal_dry_run', 'portfolio_entry_blocked', 'order_skipped_min_qty',
       'order_skipped_dynamic_leverage', 'order_skipped_invalid_portfolio_equity',
-      'entry_decision_summary', 'entry_gap_invalidated', 'stale_signal_window'
+      'entry_decision_summary', 'entry_gap_invalidated', 'stale_signal_window', 'entry_blocked_calm_market'
     ]
   },
   summary: {
@@ -903,6 +903,18 @@ function buildStatusMessage_(state) {
     : (botSnap.portfolio_limits && typeof botSnap.portfolio_limits === 'object' ? botSnap.portfolio_limits : {});
   const paperSlippageBps = snap.paper_slippage_bps !== undefined ? snap.paper_slippage_bps : botSnap.paper_slippage_bps;
   const isMonitor = String(snap.run_mode || '') === 'position_monitor';
+  const calmFilter = isMonitor
+    ? (botSnap.calm_market_filter && typeof botSnap.calm_market_filter === 'object' ? botSnap.calm_market_filter : {})
+    : (snap.calm_market_filter && typeof snap.calm_market_filter === 'object'
+        ? snap.calm_market_filter
+        : (botSnap.calm_market_filter && typeof botSnap.calm_market_filter === 'object' ? botSnap.calm_market_filter : {}));
+  const calmFilterStatus = calmFilter.enabled === false
+    ? 'غیرفعال'
+    : calmFilter.ready === false
+      ? '⛔ داده ناکافی؛ ورودها Fail-Closed'
+      : calmFilter.allowed === true
+        ? '✅ شرایط ورود تأیید شد'
+        : '⛔ ورودهای جدید مسدود';
   const boolText = value => value === null || value === undefined ? 'نامشخص' : (value ? '✅ فعال' : '⛔ غیرفعال');
   const accountLines = [
     'سرمایه اولیه: ' + (paperAccount.initial_capital !== undefined ? formatNumber_(paperAccount.initial_capital, 2) : '—') + ' USDT',
@@ -934,6 +946,11 @@ function buildStatusMessage_(state) {
     'سیگنال خام: ' + (diagnostics.raw_signal_count !== undefined ? diagnostics.raw_signal_count : '—'),
     'کاندید ورود شبیه‌سازی: ' + (diagnostics.paper_eligible_signal_count !== undefined ? diagnostics.paper_eligible_signal_count : '—'),
     'کاندید مسدود/ردشده: ' + (diagnostics.blocked_signals_count !== undefined ? diagnostics.blocked_signals_count : '—'),
+    'فیلتر Calm Market: ' + calmFilterStatus,
+    'BTC Daily ADX: ' + (calmFilter.btc_daily_adx !== undefined ? formatNumber_(calmFilter.btc_daily_adx, 2) : '—') +
+      ' | حد مجاز: <' + (calmFilter.adx_max_exclusive !== undefined ? formatNumber_(calmFilter.adx_max_exclusive, 2) : '25'),
+    'قدر مطلق بازده ۳۰روزه BTC: ' + (calmFilter.btc_abs_30d_return_pct !== undefined ? formatNumber_(calmFilter.btc_abs_30d_return_pct, 2) + '%' : '—') +
+      ' | سقف: ' + (calmFilter.max_abs_30d_return_pct !== undefined ? formatNumber_(calmFilter.max_abs_30d_return_pct, 2) + '%' : '10%'),
     'ورودی‌های جدید در آخرین اجرا: ' + (diagnostics.new_entries_this_run !== undefined ? diagnostics.new_entries_this_run : snap.new_entries_this_run !== undefined ? snap.new_entries_this_run : '—'),
     'حداکثر پوزیشن هم‌زمان: ' + (limits.max_open_positions !== undefined ? limits.max_open_positions : '—'),
     'حداکثر ورودی در هر اجرا: ' + (limits.max_new_entries_per_run !== undefined ? limits.max_new_entries_per_run : '—'),
