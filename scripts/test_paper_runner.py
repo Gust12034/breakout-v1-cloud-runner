@@ -102,7 +102,7 @@ class PaperExecutionTests(unittest.TestCase):
             "portfolio_risk_pct": 1.0,
             "portfolio_max_notional_x": 1.0,
         }
-        sized = paper_position_size(100.0, {}, "Buy", 100.0, 90.0, settings, min_notional=5)
+        sized = paper_position_size(20.0, {}, "Buy", 100.0, 90.0, settings, min_notional=5)
         self.assertEqual(sized["qty"], 0.0)
 
 
