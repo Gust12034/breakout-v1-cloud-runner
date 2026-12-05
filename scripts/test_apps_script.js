@@ -357,13 +357,15 @@ const monitorSnapshot = {
   effective_trading_enabled: false,
   bot_trading_enabled_configured: true,
   analysis_performed: false,
+  mode: 'PAPER_SIMULATION',
+  paper_trading_enabled: true,
+  effective_paper_trading_enabled: false,
+  paper_account: { initial_capital: 10000, cash_balance: 9999, equity: 10005, realized_pnl: -1, unrealized_pnl: 6, fees_paid: 1, open_positions: 1, closed_trades: 2, wins: 1, losses: 1 },
   portfolio_limits: {
     max_open_positions: 7,
-    max_new_entries_per_run: 2,
-    risk_per_position_pct: 3,
-    portfolio_max_notional_x: 4.2,
-    portfolio_margin_budget_pct: 65,
-    max_exchange_leverage_cap: 5
+    max_new_entries_per_run: 4,
+    risk_per_position_pct: 6.5,
+    portfolio_max_notional_x: 9.0
   }
 };
 const monitorResponse = context.handleReport_({
