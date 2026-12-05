@@ -107,7 +107,7 @@ def run(root: Path) -> None:
                 "Pass 3: " + label + " workflow is configured for public-feed paper mode.")
         require(not any(x in workflow for x in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET",
                                                    "BITGET_DEMO_API_PASSPHRASE", "LIVE_TRADING:"))
-                and not re.search(r"^\\s*TRADING_ENABLED:", workflow, re.M),
+                and not re.search(r"^\s*TRADING_ENABLED:", workflow, re.M),
                 "Pass 3: " + label + " workflow injects no exchange credential or order switch.")
     require(not re.search(r"b1d_dispatchWorkflow_\s*\(\s*cfg\s*,\s*cfg\.monitorWorkflow\s*\)", scheduler),
             "Pass 3: scheduler never dispatches the polling Monitor automatically.")
