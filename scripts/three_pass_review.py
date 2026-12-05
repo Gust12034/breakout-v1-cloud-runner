@@ -53,7 +53,7 @@ def run(root: Path) -> None:
             "Pass 1: runner.py contains no exchange execution or order-placement logic.")
     require(not ({"bitget_demo", "ccxt", "binance"} & imports_from(paper_ast)),
             "Pass 1: paper_runner imports no exchange SDK/client module.")
-    require("BinanceSpotData" in imports_from(paper_ast) and "get_klines" in paper_text,
+    require("from market_data import BinanceSpotData" in paper_text and "get_klines" in paper_text,
             "Pass 1: market input is public OHLCV candle data.")
     forbidden_calls = {
         "get_last_price", "get_ticker", "get_tickers", "get_wallet_equity",
