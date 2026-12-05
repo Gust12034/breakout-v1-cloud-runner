@@ -113,6 +113,7 @@ def evaluate_calm_market_filter(
     enabled: bool = True,
     adx_max: float = 25.0,
     max_abs_30d_return_pct: float = 10.0,
+    current_ms: Optional[int] = None,
 ) -> dict[str, Any]:
     """Apply the global BTC calm-market entry gate on completed daily candles only.
 
@@ -165,6 +166,16 @@ def evaluate_calm_market_filter(
             "reason": "BTC_daily_candle_gap_in_30d_window",
         })
         return result
+    if current_ms is not None:
+        latest_completed_close_ms = daily_candles[-1].start_ms + ONE_DAY_MS
+        if current_ms - latest_completed_close_ms > 2 * ONE_DAY_MS:
+            result.update({
+                "ready": False,
+                "allowed": False,
+                "reason": "BTC_daily_data_stale",
+                "last_completed_daily_close_ms": latest_completed_close_ms,
+            })
+            return result
 
     adx = latest_daily_adx(daily_candles, cfg)
     last_close = finite_number(daily_candles[-1].close, "BTC latest daily close")
@@ -669,6 +680,7 @@ def main() -> int:
                 calm_filter = evaluate_calm_market_filter(
                     btc_daily, cfg, enabled=True, adx_max=calm_adx_max,
                     max_abs_30d_return_pct=calm_return_max,
+                    current_ms=current,
                 )
             except Exception as exc:
                 calm_filter = {
