@@ -135,7 +135,7 @@ jobs:
               print("[FAIL] " + reason)
               sys.exit(1)
           PY
-      - name: Run strategy in Bitget Classic Demo only
+      - name: Run V1 strategy in internal paper simulation only
         id: run_strategy
         shell: bash
         env:
