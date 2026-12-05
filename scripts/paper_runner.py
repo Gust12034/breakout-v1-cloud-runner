@@ -499,10 +499,17 @@ def main() -> int:
     try:
         data_client = BinanceSpotData()
         coins, universe_meta = get_active_universe(data_client, analyze_enabled, top_n, configured_symbols)
-        entry_symbols = [str(x["symbol"]).upper() for x in coins] if trade_top else configured_symbols
+        if monitor_only:
+            coins = []
+        entry_coins = coins if trade_top else [
+            {"rank": i + 1, "name": symbol.removesuffix("USDT"), "symbol": symbol}
+            for i, symbol in enumerate(configured_symbols)
+        ]
+        analysis_symbols = [str(x["symbol"]).upper() for x in coins]
+        entry_symbols = [str(x["symbol"]).upper() for x in entry_coins]
         managed_symbols = sorted(str(s).upper() for s in ledger["positions"].keys())
-        process_symbols = list(dict.fromkeys(entry_symbols + managed_symbols))
-        if not process_symbols:
+        process_symbols = list(dict.fromkeys(analysis_symbols + entry_symbols + managed_symbols))
+        if not process_symbols and not monitor_only:
             raise RuntimeError("No market symbols were selected for this run")
 
         current = now_ms()
@@ -546,6 +553,7 @@ def main() -> int:
                 results.append({"rank": coin.get("rank"), "symbol": symbol, "analysis_status": "error", "error": str(exc)})
             time.sleep(0.03)
 
+        rows_by_symbol = {str(r.get("symbol") or "").upper(): r for r in results}
         market_scan = {
             **universe_meta,
             "requested_count": len(coins),
@@ -605,10 +613,8 @@ def main() -> int:
         blocked_count = 0
         eligible_count = 0
         if not monitor_only and int(settings["max_new_entries_per_run"]) > 0:
-            for coin in coins:
+            for coin in entry_coins:
                 symbol = str(coin["symbol"]).upper()
-                if not trade_top and symbol not in configured_symbols:
-                    continue
                 if symbol in closed_this_run or symbol in ledger["positions"]:
                     continue
                 candles = candle_map.get(symbol, [])
@@ -621,6 +627,9 @@ def main() -> int:
                 if latest_bar.start_ms <= last_processed:
                     continue
                 daily_adx = rows_by_symbol.get(symbol, {}).get("daily_adx")
+                if cfg.adx_max != 0 and daily_adx is None:
+                    daily_rows = data_client.get_klines(symbol, "D", 120)
+                    daily_adx = latest_daily_adx(to_candles(daily_rows, ONE_DAY_MS, current), cfg)
                 signal = evaluate_latest_signal(candles, daily_adx, True, cfg)
                 sym_state["last_signal_check"] = signal
                 if not signal.get("ready"):
