@@ -262,7 +262,15 @@ events.push({
 
 const reportSnapshot = {
   run_status: 'success',
-  run_mode: 'four_hour_analysis_and_execution',
+  run_mode: 'four_hour_analysis_and_paper_execution',
+  mode: 'PAPER_SIMULATION',
+  signal_data_source: 'binance_spot_public_ohlcv',
+  paper_trading_enabled: true,
+  effective_paper_trading_enabled: true,
+  paper_slippage_bps: 10,
+  paper_account: { initial_capital: 10000, cash_balance: 9999, equity: 10005, realized_pnl: -1, unrealized_pnl: 6, fees_paid: 1, open_positions: 1, closed_trades: 2, wins: 1, losses: 1 },
+  entry_diagnostics: { raw_signal_count: 3, paper_eligible_signal_count: 1, blocked_signals_count: 2, new_entries_this_run: 1 },
+  paper_positions: ['BTCUSDT'],
   run_started_at: '2026-11-26 10:00:00 UTC',
   run_finished_at: '2026-11-26 10:00:45 UTC',
   analyze_top_coins: true,
@@ -375,14 +383,16 @@ assert.equal(stateAfterMonitor.bot_snapshot.trading_enabled, false, 'monitor mus
 assert.equal(stateAfterMonitor.monitor_snapshot.report_delivery.notification_status, 'sent');
 
 const statusText = context.buildStatusMessage_(stateAfterMonitor);
-assert.ok(statusText.includes('تنظیم سفارش‌گذاری Bot در GitHub: ✅ فعال'));
-assert.ok(statusText.includes('سفارش‌گذاری در آخرین اجرای Bot: ⛔ غیرفعال'));
-assert.ok(statusText.includes('Position Monitor (فقط مدیریت پوزیشن؛ بدون ورود)'));
-assert.ok(statusText.includes('حداکثر ورود جدید در هر اجرا: 2'));
-assert.ok(statusText.includes('سقف Notional کل: 4.2x'));
-assert.ok(statusText.includes('ریسک تنظیمی هر پوزیشن: 3%'));
-assert.ok(statusText.includes('بودجه مارجین: 65%'));
-assert.ok(statusText.includes('سقف اهرم صرافی: 5x'));
+assert.ok(statusText.includes('PAPER SIMULATION (بدون سفارش‌گذاری صرافی)'));
+assert.ok(statusText.includes('مدیریت دستی پوزیشن‌های ذخیره‌شده'));
+assert.ok(statusText.includes('Equity مدل: 10005 USDT'));
+assert.ok(statusText.includes('PnL شناور: 6 USDT'));
+assert.ok(statusText.includes('سیگنال خام: 3'));
+assert.ok(statusText.includes('حداکثر پوزیشن هم‌زمان: 7'));
+assert.ok(statusText.includes('حداکثر ورودی در هر اجرا: 4'));
+assert.ok(statusText.includes('لغزش فرضی ورود/خروج: 10 bps'));
+assert.ok(!statusText.includes('Bitget'));
+assert.ok(!statusText.includes('Demo'));
 
 const telegramCountBeforeSuppressedReport = telegramRequests.length;
 const eventRowsBeforeSuppressedReport = eventsSheet.getLastRow();
