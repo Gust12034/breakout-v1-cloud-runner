@@ -901,6 +901,7 @@ function buildStatusMessage_(state) {
   const limits = snap.portfolio_limits && typeof snap.portfolio_limits === 'object'
     ? snap.portfolio_limits
     : (botSnap.portfolio_limits && typeof botSnap.portfolio_limits === 'object' ? botSnap.portfolio_limits : {});
+  const paperSlippageBps = snap.paper_slippage_bps !== undefined ? snap.paper_slippage_bps : botSnap.paper_slippage_bps;
   const isMonitor = String(snap.run_mode || '') === 'position_monitor';
   const boolText = value => value === null || value === undefined ? 'نامشخص' : (value ? '✅ فعال' : '⛔ غیرفعال');
   const accountLines = [
@@ -938,7 +939,7 @@ function buildStatusMessage_(state) {
     'حداکثر ورودی در هر اجرا: ' + (limits.max_new_entries_per_run !== undefined ? limits.max_new_entries_per_run : '—'),
     'ریسک بودجه‌ای هر پوزیشن: ' + (limits.risk_per_position_pct !== undefined ? formatNumber_(limits.risk_per_position_pct, 3) + '%' : '—'),
     'سقف Notional کل: ' + (limits.portfolio_max_notional_x !== undefined ? formatNumber_(limits.portfolio_max_notional_x, 3) + 'x Equity' : '—'),
-    'لغزش فرضی ورود/خروج: ' + (snap.paper_slippage_bps !== undefined ? formatNumber_(snap.paper_slippage_bps, 2) : '—') + ' bps',
+    'لغزش فرضی ورود/خروج: ' + (paperSlippageBps !== undefined ? formatNumber_(paperSlippageBps, 2) : '—') + ' bps',
     'آخرین کندل بسته‌شدهٔ 4H: ' + formatTime_(snap.last_closed_4h_bar_ms),
     'آخرین ثبت داده: ' + formatTime_(state.updated_at),
     'گزارش رویدادها: ' + (snap.report_delivery ? (snap.report_delivery.events_saved + '/' + snap.report_delivery.events_received) : 'تأیید نشده'),
