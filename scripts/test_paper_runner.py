@@ -90,7 +90,7 @@ class PaperExecutionTests(unittest.TestCase):
         }
         opened = {
             "ETHUSDT": {
-                "qty": 4.0, "entry_price": 100.0, "trail": 95.0, "sl_px": 95.0,
+                "side": "Buy", "qty": 4.0, "entry_price": 100.0, "trail": 95.0, "sl_px": 95.0,
             }
         }
         sized = paper_position_size(1000.0, opened, "Buy", 100.0, 95.0, settings, min_notional=1)
