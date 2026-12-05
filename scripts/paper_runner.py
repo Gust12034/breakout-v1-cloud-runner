@@ -550,6 +550,14 @@ def main() -> int:
     symbol_delay_sec = finite_number(os.getenv("SYMBOL_PROCESS_DELAY_SEC", "0.12"), "SYMBOL_PROCESS_DELAY_SEC")
     if not 0 <= symbol_delay_sec <= 2:
         raise ValueError("SYMBOL_PROCESS_DELAY_SEC must be between 0 and 2 seconds")
+    calm_filter_enabled = read_bool_env("CALM_MARKET_FILTER_ENABLED", True)
+    calm_adx_max = finite_number(os.getenv("CALM_MARKET_ADX_MAX", "25.0"), "CALM_MARKET_ADX_MAX")
+    calm_return_max = finite_number(
+        os.getenv("CALM_MARKET_MAX_ABS_30D_RETURN_PCT", "10.0"),
+        "CALM_MARKET_MAX_ABS_30D_RETURN_PCT",
+    )
+    if calm_adx_max <= 0 or calm_return_max < 0:
+        raise ValueError("Calm Market thresholds are invalid")
     initial_capital = finite_number(os.getenv("PAPER_INITIAL_CAPITAL", str(INITIAL_CAPITAL)), "PAPER_INITIAL_CAPITAL")
     if initial_capital <= 0:
         raise ValueError("PAPER_INITIAL_CAPITAL must be positive")
@@ -576,7 +584,7 @@ def main() -> int:
         "bot_trading_enabled_configured": False,
         "paused": paused,
         "analysis_performed": False,
-        "new_entries_allowed": bool(paper_enabled and not paused and not monitor_only),
+        "new_entries_allowed": False,
         "new_entries_this_run": 0,
         "portfolio_limits": settings,
         "strategy": cfg.to_dict(),
@@ -588,10 +596,12 @@ def main() -> int:
             if isinstance(v, dict) and isinstance(v.get("trade"), dict)
         ) if isinstance(strategy_state.get("symbols"), dict) else 0,
         "calm_market_filter": {
-            "enabled": False,
-            "ready": True,
-            "allowed": True,
-            "reason": "not_part_of_base_pine_strategy",
+            "enabled": calm_filter_enabled,
+            "ready": not calm_filter_enabled or monitor_only,
+            "allowed": not calm_filter_enabled or monitor_only,
+            "reason": "monitor_only_no_new_entries" if monitor_only else ("disabled" if not calm_filter_enabled else "not_evaluated_yet"),
+            "adx_max_exclusive": calm_adx_max,
+            "max_abs_30d_return_pct": calm_return_max,
         },
     }
     events: list[dict[str, Any]] = [
@@ -628,6 +638,52 @@ def main() -> int:
         current = now_ms()
         raw_map: dict[str, list[dict[str, Any]]] = {}
         candle_map: dict[str, list[Candle]] = {}
+        daily_candle_cache: dict[str, list[Candle]] = {}
+        if monitor_only:
+            calm_filter = {
+                "enabled": calm_filter_enabled, "ready": True, "allowed": True,
+                "reason": "monitor_only_no_new_entries", "adx_max_exclusive": calm_adx_max,
+                "max_abs_30d_return_pct": calm_return_max,
+            }
+        elif not calm_filter_enabled:
+            calm_filter = evaluate_calm_market_filter(
+                [], cfg, enabled=False, adx_max=calm_adx_max,
+                max_abs_30d_return_pct=calm_return_max,
+            )
+        else:
+            try:
+                btc_daily_raw = data_client.get_klines("BTCUSDT", "D", 120)
+                btc_daily = to_candles(btc_daily_raw, ONE_DAY_MS, current)
+                daily_candle_cache["BTCUSDT"] = btc_daily
+                calm_filter = evaluate_calm_market_filter(
+                    btc_daily, cfg, enabled=True, adx_max=calm_adx_max,
+                    max_abs_30d_return_pct=calm_return_max,
+                )
+            except Exception as exc:
+                calm_filter = {
+                    "enabled": True, "ready": False, "allowed": False,
+                    "reason": "BTC_daily_market_data_unavailable",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "adx_max_exclusive": calm_adx_max,
+                    "max_abs_30d_return_pct": calm_return_max,
+                }
+        snapshot["calm_market_filter"] = calm_filter
+        snapshot["new_entries_allowed"] = bool(
+            paper_enabled and not paused and not monitor_only and calm_filter.get("allowed") is True
+        )
+        if not monitor_only:
+            if calm_filter.get("allowed") is True:
+                events.append(event(
+                    "calm_market_filter_passed",
+                    "✅ فیلتر Calm Market تأیید شد؛ ورودهای جدید طبق استراتژی مجازند.",
+                    calm_filter,
+                ))
+            else:
+                events.append(event(
+                    "calm_market_filter_blocked",
+                    "⛔ فیلتر Calm Market ورودهای جدید را متوقف کرد؛ مدیریت پوزیشن‌های باز ادامه دارد.",
+                    calm_filter,
+                ))
         results: list[dict[str, Any]] = []
         errors: list[dict[str, str]] = []
         signals: list[dict[str, Any]] = []
@@ -641,8 +697,11 @@ def main() -> int:
                     raise RuntimeError(f"insufficient completed 4H candles ({len(candles)}/{minimum})")
                 daily_adx = None
                 if cfg.adx_max != 0:
-                    raw_daily = data_client.get_klines(symbol, "D", 120)
-                    daily = to_candles(raw_daily, ONE_DAY_MS, current)
+                    daily = daily_candle_cache.get(symbol)
+                    if daily is None:
+                        raw_daily = data_client.get_klines(symbol, "D", 120)
+                        daily = to_candles(raw_daily, ONE_DAY_MS, current)
+                        daily_candle_cache[symbol] = daily
                     daily_adx = latest_daily_adx(daily, cfg)
                     if daily_adx is None:
                         raise RuntimeError("daily ADX is not ready")
@@ -727,6 +786,12 @@ def main() -> int:
         entries_this_run = 0
         blocked_count = 0
         eligible_count = 0
+        calm_blocked_signals = 0
+        if not monitor_only and calm_filter.get("allowed") is not True:
+            calm_blocked_signals = sum(
+                1 for row in signals
+                if row.get("symbol") in entry_symbols and row.get("analysis_status") == "ready"
+            )
         if not monitor_only and int(settings["max_new_entries_per_run"]) > 0:
             for coin in entry_coins:
                 symbol = str(coin["symbol"]).upper()
@@ -743,8 +808,12 @@ def main() -> int:
                     continue
                 daily_adx = rows_by_symbol.get(symbol, {}).get("daily_adx")
                 if cfg.adx_max != 0 and daily_adx is None:
-                    daily_rows = data_client.get_klines(symbol, "D", 120)
-                    daily_adx = latest_daily_adx(to_candles(daily_rows, ONE_DAY_MS, current), cfg)
+                    daily_candles = daily_candle_cache.get(symbol)
+                    if daily_candles is None:
+                        daily_rows = data_client.get_klines(symbol, "D", 120)
+                        daily_candles = to_candles(daily_rows, ONE_DAY_MS, current)
+                        daily_candle_cache[symbol] = daily_candles
+                    daily_adx = latest_daily_adx(daily_candles, cfg)
                 signal = evaluate_latest_signal(candles, daily_adx, True, cfg)
                 sym_state["last_signal_check"] = signal
                 if not signal.get("ready"):
@@ -757,6 +826,15 @@ def main() -> int:
                                         {"symbol": symbol, "bar_start_ms": latest_bar.start_ms}))
                     continue
                 eligible_count += 1
+                if calm_filter.get("allowed") is not True:
+                    blocked_count += 1
+                    sym_state["last_processed_bar_ms"] = latest_bar.start_ms
+                    events.append(event(
+                        "entry_blocked_calm_market",
+                        f"⛔ سیگنال {symbol} {side} ثبت شد، اما فیلتر Calm Market اجازهٔ ورود جدید نداد.",
+                        {"symbol": symbol, "side": side, "bar_start_ms": latest_bar.start_ms, "calm_market_filter": calm_filter},
+                    ))
+                    continue
                 if paused or not paper_enabled:
                     blocked_count += 1
                     sym_state["last_processed_bar_ms"] = latest_bar.start_ms
@@ -849,13 +927,16 @@ def main() -> int:
             "raw_signal_count": len(signals),
             "paper_eligible_signal_count": eligible_count,
             "blocked_signals_count": blocked_count,
+            "calm_market_blocked_signals_count": calm_blocked_signals,
+            "calm_market_filter_allowed": bool(calm_filter.get("allowed") is True),
             "new_entries_this_run": entries_this_run,
             "open_positions": len(ledger["positions"]),
         }
         snapshot.update({
             "run_status": "success",
             "analysis_performed": not monitor_only,
-            "new_entries_allowed": bool(paper_enabled and not paused and not monitor_only),
+            "new_entries_allowed": bool(paper_enabled and not paused and not monitor_only and calm_filter.get("allowed") is True),
+            "calm_market_filter": calm_filter,
             "new_entries_this_run": entries_this_run,
             "market_scan": market_scan,
             "entry_diagnostics": diagnostics,
