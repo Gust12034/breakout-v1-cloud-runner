@@ -69,8 +69,8 @@ def run(root: Path) -> None:
     }
     require(not (call_names & forbidden_calls),
             "Pass 1: no tick-price, account, leverage, position-query or order-execution calls exist.")
-    require("time.sleep(0.03)" in paper_text and paper_text.count('get_klines(') <= 8,
-            "Pass 1: market polling is not implemented as a repeated ticker loop.")
+    require("SYMBOL_PROCESS_DELAY_SEC" in paper_text and paper_text.count('get_klines(') <= 8,
+            "Pass 1: market reads are bounded per symbol and throttled, not repeated ticker polling.")
 
     # PASS 2 — signal parity, candle integrity, fills, risk and state.
     required_strategy_calls = (
