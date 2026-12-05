@@ -23,7 +23,7 @@ function installBreakoutCloudScheduler() {
   ScriptApp.newTrigger(B1D_SCHEDULER_HANDLER).timeBased().everyMinutes(5).create();
   PropertiesService.getScriptProperties().setProperty('B1D_SCHEDULER_ENABLED', 'true');
   PropertiesService.getScriptProperties().setProperty('B1D_SCHEDULER_INSTALLED_AT', new Date().toISOString());
-  console.log('Breakout V1 Cloud Scheduler installed: 5-minute monitor cadence; 4-hour analysis cadence; UTC clock.');
+  console.log('Breakout V1 Paper Scheduler installed: one analysis/management run per 4H candle; public OHLCV only; no 5-minute market polling.');
 }
 
 function testBreakoutGitHubConnection() {
@@ -92,15 +92,20 @@ function breakoutCloudSchedulerTick() {
     // The Python runner rejects entries older than 90 minutes after the 4H candle closes.
     // Dispatch with a small reserve for GitHub queue/startup time.
     const analysisDue = minuteIntoFourHourBlock <= 85 && lastAnalysisSlot !== slotKey;
-    const workflowFile = analysisDue ? cfg.botWorkflow : cfg.monitorWorkflow;
-    const runKind = analysisDue ? 'analysis' : 'monitor';
+    // Paper positions are managed using the newest completed 4H OHLCV candle
+    // inside the Bot run. Do not dispatch a 5-minute polling monitor.
+    if (!analysisDue) {
+      props.setProperty('B1D_LAST_SCHEDULER_RESULT', 'waiting for next 4H paper analysis ' + new Date().toISOString());
+      console.log('No dispatch: no new 4H paper-analysis slot; no market-price polling performed.');
+      return;
+    }
 
-    b1d_dispatchWorkflow_(cfg, workflowFile);
+    b1d_dispatchWorkflow_(cfg, cfg.botWorkflow);
     props.setProperty('B1D_LAST_DISPATCH_MS', String(nowMs));
-    props.setProperty('B1D_LAST_DISPATCH_KIND', runKind);
-    props.setProperty('B1D_LAST_SCHEDULER_RESULT', 'dispatched ' + runKind + ' ' + new Date().toISOString());
-    if (analysisDue) props.setProperty('B1D_LAST_ANALYSIS_SLOT_UTC', slotKey);
-    console.log('Dispatched ' + runKind + ' workflow: ' + workflowFile + ' at ' + new Date().toISOString());
+    props.setProperty('B1D_LAST_DISPATCH_KIND', 'paper_analysis');
+    props.setProperty('B1D_LAST_SCHEDULER_RESULT', 'dispatched paper_analysis ' + new Date().toISOString());
+    props.setProperty('B1D_LAST_ANALYSIS_SLOT_UTC', slotKey);
+    console.log('Dispatched paper analysis/management workflow: ' + cfg.botWorkflow + ' at ' + new Date().toISOString());
   } catch (err) {
     const message = String(err && err.message ? err.message : err).slice(0, 500);
     props.setProperty('B1D_LAST_SCHEDULER_RESULT', 'error ' + new Date().toISOString() + ' ' + message);
