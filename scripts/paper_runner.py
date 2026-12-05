@@ -154,6 +154,23 @@ def bar_exit_fill(
     }
 
 
+def remaining_stop_risk(trade: dict[str, Any]) -> float:
+    """Return only the loss still exposed between entry and current protective stop."""
+    side = str(trade.get("side") or "")
+    qty = finite_number(trade.get("qty", 0.0), "position qty")
+    entry = finite_number(trade.get("entry_price", 0.0), "position entry")
+    stop = finite_number(trade.get("trail", trade.get("sl_px", 0.0)), "position stop")
+    if qty < 0 or entry <= 0 or stop <= 0:
+        raise ValueError("Saved paper position has invalid quantity, entry or stop")
+    if side == "Buy":
+        distance = max(0.0, entry - stop)
+    elif side == "Sell":
+        distance = max(0.0, stop - entry)
+    else:
+        raise ValueError("Saved paper position side must be Buy or Sell")
+    return qty * distance
+
+
 def paper_position_size(
     equity: float,
     open_positions: dict[str, dict[str, Any]],
@@ -177,10 +194,7 @@ def paper_position_size(
         return {"qty": 0.0, "risk_budget_usdt": 0.0, "notional_budget_usdt": 0.0}
 
     total_risk = equity * float(settings["portfolio_risk_pct"]) / 100.0
-    used_risk = sum(
-        float(p.get("qty", 0.0)) * abs(float(p.get("entry_price", 0.0)) - float(p.get("trail", p.get("sl_px", 0.0))))
-        for p in open_positions.values()
-    )
+    used_risk = sum(remaining_stop_risk(p) for p in open_positions.values())
     total_notional = equity * float(settings["portfolio_max_notional_x"])
     used_notional = sum(float(p.get("qty", 0.0)) * float(p.get("entry_price", 0.0)) for p in open_positions.values())
     risk_budget = min(total_risk / max_positions, max(0.0, total_risk - used_risk) / remaining_slots)
