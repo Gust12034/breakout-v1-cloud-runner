@@ -20,9 +20,9 @@ for token in forbidden_paper:
         raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
 if "calm_market_filter_enabled" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
     raise SystemExit("[FAIL] Default BTC Calm Market thresholds are missing.")
-if "calm_filter.get(\"allowed\") is not True" not in PAPER:
+if "calm_filter.get(\"allowed\") is not true" not in PAPER:
     raise SystemExit("[FAIL] Calm Market gate is not fail-closed for new entries.")
-if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not True'):
+if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not true'):
     raise SystemExit("[FAIL] Calm Market gate is applied before existing-position management.")
 print("[PASS] Paper engine has no exchange execution client or order API.")
 print("[PASS] BTC Calm Market filter is enabled by default, fail-closed, and entry-only.")
