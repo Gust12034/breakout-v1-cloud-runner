@@ -73,6 +73,21 @@ def main() -> int:
         issues.append("snapshot does not declare PAPER_SIMULATION mode")
     if snapshot.get("trading_enabled") is not False or snapshot.get("effective_trading_enabled") is not False:
         issues.append("exchange order-entry switches must both be false")
+    calm_filter = snapshot.get("calm_market_filter")
+    if not isinstance(calm_filter, dict):
+        issues.append("calm_market_filter diagnostics are missing")
+    else:
+        calm_enabled = calm_filter.get("enabled")
+        calm_ready = calm_filter.get("ready")
+        calm_allowed = calm_filter.get("allowed")
+        if not isinstance(calm_enabled, bool) or not isinstance(calm_ready, bool) or not isinstance(calm_allowed, bool):
+            issues.append("calm_market_filter enabled/ready/allowed flags are invalid")
+        if calm_enabled is True and calm_ready is False and calm_allowed is not False:
+            issues.append("Calm Market must fail closed when BTC daily data is incomplete")
+        if calm_allowed is False and as_int(snapshot.get("new_entries_this_run", 0)) > 0:
+            issues.append("new paper entries were recorded while Calm Market gate was blocking")
+        if calm_allowed is False and snapshot.get("new_entries_allowed") is True:
+            issues.append("new_entries_allowed is true while Calm Market gate is blocking")
     if not finished:
         issues.append("run_finished_at is missing")
     if status != "success":
