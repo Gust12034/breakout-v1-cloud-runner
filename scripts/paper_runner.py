@@ -154,6 +154,17 @@ def evaluate_calm_market_filter(
             "available_daily_candles": len(daily_candles),
         })
         return result
+    last_31 = daily_candles[-31:]
+    if any(
+        last_31[i].start_ms - last_31[i - 1].start_ms != ONE_DAY_MS
+        for i in range(1, len(last_31))
+    ):
+        result.update({
+            "ready": False,
+            "allowed": False,
+            "reason": "BTC_daily_candle_gap_in_30d_window",
+        })
+        return result
 
     adx = latest_daily_adx(daily_candles, cfg)
     last_close = finite_number(daily_candles[-1].close, "BTC latest daily close")
