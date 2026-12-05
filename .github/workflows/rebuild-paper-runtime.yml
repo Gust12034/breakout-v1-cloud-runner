@@ -1,0 +1,88 @@
+name: Build and verify encrypted paper runtime
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/paper_runner.py"
+      - "scripts/test_paper_runner.py"
+      - "scripts/rebuild_paper_runtime.py"
+      - "scripts/test_paper_safety.py"
+      - ".github/workflows/rebuild-paper-runtime.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: breakout-v1d-paper-runtime-build
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    name: Rebuild encrypted runtime and run full offline tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout deployment repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install encryption and runtime dependencies
+        run: |
+          python -m pip install --disable-pip-version-check "cryptography>=42,<50"
+          python -m pip install --disable-pip-version-check "requests>=2.31,<3"
+
+      - name: Verify the original encrypted runtime
+        shell: bash
+        run: |
+          if ! (cd private_bundle && sha256sum --check --status PAYLOAD_SHA256.txt); then
+            echo "::error::Existing encrypted runtime checksum failed."
+            exit 1
+          fi
+          echo "[PASS] Existing payload checksum is valid."
+
+      - name: Inject internal paper engine and re-encrypt runtime
+        env:
+          BOT_BUNDLE_PASSPHRASE: \${{ secrets.BOT_BUNDLE_PASSPHRASE }}
+        run: |
+          python scripts/rebuild_paper_runtime.py \
+            --input private_bundle/bot_payload.bin \
+            --checksum-file private_bundle/PAYLOAD_SHA256.txt \
+            --runtime-output "$RUNNER_TEMP/paper-runtime"
+
+      - name: Run three independent static safety scans
+        run: |
+          python scripts/test_paper_safety.py
+          python scripts/test_workflow_safety.py
+          python scripts/test_log_sanitizer.py
+
+      - name: Validate Apps Script reporting code
+        run: |
+          node --check < google-apps-script/Code.gs
+          node scripts/test_apps_script.js
+
+      - name: Compile wrappers and run the complete offline test suite
+        working-directory: \${{ runner.temp }}/paper-runtime
+        run: |
+          python -m compileall -q .
+          python -m unittest discover -s tests -v
+
+      - name: Commit only encrypted runtime and checksum
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add private_bundle/bot_payload.bin private_bundle/PAYLOAD_SHA256.txt
+          if git diff --cached --quiet; then
+            echo "Encrypted runtime already matches the paper-only engine."
+          else
+            git commit -m "Switch encrypted runtime to internal paper simulation"
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
+          fi
