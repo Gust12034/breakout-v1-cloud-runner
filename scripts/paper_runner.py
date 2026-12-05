@@ -534,6 +534,8 @@ def main() -> int:
                     "daily_adx": daily_adx, "signal": signal,
                 }
                 results.append(row)
+                raw_map[symbol] = raw_4h
+                candle_map[symbol] = candles
                 latest_prices[symbol] = latest.close
                 if signal.get("signal"):
                     signals.append(row)
@@ -554,7 +556,7 @@ def main() -> int:
             "results": results,
             "errors": errors,
         }
-        snapshot["analysis_performed"] = bool(analyze_enabled)
+        snapshot["analysis_performed"] = not monitor_only
         snapshot["market_scan"] = market_scan
         if errors:
             events.append(event("top_coins_market_scan", f"📊 اسکن دادهٔ بازار کامل نبود: {market_scan['analyzed_count']}/{market_scan['requested_count']} نماد تحلیل شد.",
@@ -563,25 +565,8 @@ def main() -> int:
             events.append(event("top_coins_market_scan", f"📊 اسکن OHLCV چهار‌ساعته کامل شد: {market_scan['analyzed_count']} نماد.",
                                 {"requested_count": len(coins), "analyzed_count": market_scan["analyzed_count"], "raw_signal_count": len(signals)}))
 
-        # Build a symbol->candles map for selected and already-open positions.
-        candle_map: dict[str, list[Candle]] = {}
-        raw_map: dict[str, list[dict[str, Any]]] = {}
-        rows_by_symbol = {str(r.get("symbol") or "").upper(): r for r in results}
-        for symbol in process_symbols:
-            if symbol in rows_by_symbol and rows_by_symbol[symbol].get("analysis_status") == "ready":
-                # Refetch only when a stored paper position is outside the entry universe.
-                coin_row = rows_by_symbol[symbol]
-                raw = data_client.get_klines(symbol, "240", 500) if symbol not in [str(c["symbol"]).upper() for c in coins] else None
-            else:
-                raw = data_client.get_klines(symbol, "240", 500)
-            if raw is not None:
-                raw_map[symbol] = raw
-                candle_map[symbol] = to_candles(raw, FOUR_HOURS_MS, current)
-            else:
-                # The completed candles for entry symbols are fetched once in a small local cache below.
-                pass
-        # Avoid repeat network reads: use one 4H response per symbol.
-        # The scan above stored only the results; load/cache once for subsequent trade evaluation.
+        # Reuse the OHLCV response already fetched for analysis. Fetch only
+        # additional symbols that have an existing paper position outside this run's universe.
         for symbol in process_symbols:
             if symbol not in candle_map:
                 raw = data_client.get_klines(symbol, "240", 500)
@@ -617,7 +602,7 @@ def main() -> int:
         entries_this_run = 0
         blocked_count = 0
         eligible_count = 0
-        if not monitor_only:
+        if not monitor_only and int(settings["max_new_entries_per_run"]) > 0:
             for coin in coins:
                 symbol = str(coin["symbol"]).upper()
                 if not trade_top and symbol not in configured_symbols:
@@ -633,7 +618,8 @@ def main() -> int:
                 last_processed = int(sym_state.get("last_processed_bar_ms") or 0)
                 if latest_bar.start_ms <= last_processed:
                     continue
-                signal = evaluate_latest_signal(candles, None, True, cfg)
+                daily_adx = rows_by_symbol.get(symbol, {}).get("daily_adx")
+                signal = evaluate_latest_signal(candles, daily_adx, True, cfg)
                 sym_state["last_signal_check"] = signal
                 if not signal.get("ready"):
                     sym_state["last_processed_bar_ms"] = latest_bar.start_ms
@@ -741,7 +727,7 @@ def main() -> int:
         }
         snapshot.update({
             "run_status": "success" if not errors else "partial_success",
-            "analysis_performed": bool(analyze_enabled),
+            "analysis_performed": not monitor_only,
             "new_entries_allowed": bool(paper_enabled and not paused and not monitor_only),
             "new_entries_this_run": entries_this_run,
             "market_scan": market_scan,
