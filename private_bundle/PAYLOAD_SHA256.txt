@@ -1,1 +1,1 @@
-f70f15cb80d533421271f8a6ea4b35cef2a5d44fd989594b42698eeea50c885c  bot_payload.bin
+7f8d8a7ccf15afda93ec30e33ae88ee75501bed3dd3f42450eec78b9f277f17b  bot_payload.bin
