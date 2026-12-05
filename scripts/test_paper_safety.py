@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Static guard: active runtime must be paper-only and orderless."""
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+PAPER = (ROOT / "scripts/paper_runner.py").read_text(encoding="utf-8").lower()
+BOT = (ROOT / ".github/workflows/bot.yml").read_text(encoding="utf-8")
+MONITOR = (ROOT / ".github/workflows/position-monitor.yml").read_text(encoding="utf-8")
+SCHEDULER = (ROOT / "google-apps-script/CloudScheduler.gs").read_text(encoding="utf-8")
+PATCHER = (ROOT / "scripts/rebuild_paper_runtime.py").read_text(encoding="utf-8")
+
+forbidden_paper = (
+    "bitget_demo", "create_market_order", "close_position_market", "set_leverage(",
+    "set_trading_stop(", "/api/v2/mix/order/", "get_market_execution_context",
+    "get_position_leverage_tiers",
+)
+for token in forbidden_paper:
+    if token in PAPER:
+        raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
+print("[PASS] Paper engine has no exchange execution client or order API.")
+
+for label, workflow in (("Bot", BOT), ("Position Monitor", MONITOR)):
+    for secret in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET", "BITGET_DEMO_API_PASSPHRASE"):
+        if secret in workflow:
+            raise SystemExit(f"[FAIL] {label} workflow still injects {secret}.")
+    if "SIGNAL_DATA_SOURCE: 'binance_spot'" not in workflow:
+        raise SystemExit(f"[FAIL] {label} workflow is not pinned to public Binance Spot OHLCV.")
+    if "PAPER_TRADING_ENABLED:" not in workflow:
+        raise SystemExit(f"[FAIL] {label} workflow is missing the paper-mode switch.")
+    if "LIVE_TRADING:" in workflow or re.search(r"^\s*TRADING_ENABLED:", workflow, re.M):
+        raise SystemExit(f"[FAIL] {label} workflow retains exchange trading switches.")
+print("[PASS] Bot and Monitor workflows use only public market data and paper-mode settings.")
+
+if "replace_runner_entrypoint" not in PATCHER or "from paper_runner import main as paper_main" not in PATCHER:
+    raise SystemExit("[FAIL] Encrypted runtime patcher does not hard-route runner.py to paper mode.")
+print("[PASS] Encrypted runtime build replaces the active runner entrypoint.")
+
+if re.search(r"b1d_dispatchWorkflow_\s*\(\s*cfg\s*,\s*cfg\.monitorWorkflow\s*\)", SCHEDULER):
+    raise SystemExit("[FAIL] Cloud Scheduler still automatically dispatches the polling Position Monitor.")
+print("[PASS] Cloud Scheduler does not auto-dispatch a polling Position Monitor.")
