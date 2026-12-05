@@ -551,7 +551,8 @@ def main() -> int:
             except Exception as exc:
                 errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
                 results.append({"rank": coin.get("rank"), "symbol": symbol, "analysis_status": "error", "error": str(exc)})
-            time.sleep(0.03)
+            if symbol_delay_sec:
+                time.sleep(symbol_delay_sec)
 
         rows_by_symbol = {str(r.get("symbol") or "").upper(): r for r in results}
         market_scan = {
