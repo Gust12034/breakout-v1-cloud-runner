@@ -5,13 +5,15 @@ import unittest
 from paper_runner import (
     adverse_price,
     bar_exit_fill,
+    evaluate_calm_market_filter,
     initial_paper_ledger,
     paper_account_snapshot,
     paper_position_size,
     remaining_stop_risk,
     to_candles,
 )
-from strategy import Candle
+from strategy import Candle, StrategyConfig
+from unittest.mock import patch
 
 
 class PaperExecutionTests(unittest.TestCase):
@@ -26,6 +28,78 @@ class PaperExecutionTests(unittest.TestCase):
             "tp_px": 110.0,
             "tp_active": True,
         }
+
+    def _daily_window(self, last_close: float = 102.0):
+        rows = []
+        for i in range(31):
+            close = 100.0 if i < 30 else last_close
+            rows.append(Candle(
+                start_ms=i * 86_400_000,
+                open=close,
+                high=close * 1.01,
+                low=close * 0.99,
+                close=close,
+                volume=1000.0,
+            ))
+        return rows
+
+    def test_calm_market_gate_passes_only_when_btc_adx_and_30d_return_are_calm(self):
+        candles = self._daily_window(102.0)
+        with patch("paper_runner.latest_daily_adx", return_value=24.99):
+            result = evaluate_calm_market_filter(candles, StrategyConfig())
+        self.assertTrue(result["ready"])
+        self.assertTrue(result["allowed"])
+        self.assertTrue(result["adx_ok"])
+        self.assertTrue(result["return_ok"])
+        self.assertAlmostEqual(result["btc_abs_30d_return_pct"], 2.0)
+
+    def test_calm_market_gate_blocks_adx_at_threshold(self):
+        with patch("paper_runner.latest_daily_adx", return_value=25.0):
+            result = evaluate_calm_market_filter(self._daily_window(), StrategyConfig())
+        self.assertTrue(result["ready"])
+        self.assertFalse(result["allowed"])
+        self.assertFalse(result["adx_ok"])
+        self.assertEqual(result["reason"], "BTC_daily_ADX_at_or_above_threshold")
+
+    def test_calm_market_gate_blocks_absolute_30d_return_above_ten_percent(self):
+        with patch("paper_runner.latest_daily_adx", return_value=20.0):
+            result = evaluate_calm_market_filter(self._daily_window(111.0), StrategyConfig())
+        self.assertTrue(result["ready"])
+        self.assertFalse(result["allowed"])
+        self.assertFalse(result["return_ok"])
+        self.assertGreater(result["btc_abs_30d_return_pct"], 10.0)
+
+    def test_calm_market_gate_fails_closed_when_daily_data_is_incomplete(self):
+        with patch("paper_runner.latest_daily_adx", return_value=20.0):
+            result = evaluate_calm_market_filter(self._daily_window()[:20], StrategyConfig())
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "insufficient_completed_BTC_daily_candles")
+
+    def test_calm_market_gate_fails_closed_on_missing_adx(self):
+        with patch("paper_runner.latest_daily_adx", return_value=None):
+            result = evaluate_calm_market_filter(self._daily_window(), StrategyConfig())
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["allowed"])
+
+    def test_calm_market_gate_fails_closed_on_gap_in_daily_window(self):
+        candles = self._daily_window()
+        candles[-2] = Candle(
+            start_ms=candles[-2].start_ms + 3_600_000,
+            open=candles[-2].open, high=candles[-2].high, low=candles[-2].low,
+            close=candles[-2].close, volume=candles[-2].volume,
+        )
+        with patch("paper_runner.latest_daily_adx", return_value=20.0):
+            result = evaluate_calm_market_filter(candles, StrategyConfig())
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "BTC_daily_candle_gap_in_30d_window")
+
+    def test_disabling_calm_market_gate_does_not_change_base_pine_signal_logic(self):
+        result = evaluate_calm_market_filter([], StrategyConfig(), enabled=False)
+        self.assertTrue(result["allowed"])
+        self.assertFalse(result["enabled"])
+        self.assertEqual(result["reason"], "disabled")
 
     def test_entry_and_exit_slippage_are_adverse(self):
         self.assertAlmostEqual(adverse_price(100.0, "Buy", 10.0, opening=True), 100.1)
