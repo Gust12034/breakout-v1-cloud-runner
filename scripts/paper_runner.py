@@ -243,12 +243,19 @@ def initial_paper_ledger(strategy_state: dict[str, Any], initial_capital: float)
     ledger.setdefault("wins", 0)
     ledger.setdefault("losses", 0)
     ledger.setdefault("closed_trades", [])
+    ledger.setdefault("closed_trade_count", len(ledger["closed_trades"]))
     ledger.setdefault("positions", {})
     ledger.setdefault("symbols", {})
     if not isinstance(ledger["positions"], dict) or not isinstance(ledger["symbols"], dict):
         raise ValueError("Saved paper ledger positions/symbols are malformed; refusing to overwrite the ledger")
     if not isinstance(ledger["closed_trades"], list):
         raise ValueError("Saved paper ledger closed_trades is malformed")
+    try:
+        ledger["closed_trade_count"] = int(ledger["closed_trade_count"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Saved paper ledger closed_trade_count is malformed") from exc
+    if ledger["closed_trade_count"] < len(ledger["closed_trades"]):
+        raise ValueError("Saved paper ledger closed_trade_count is below retained history")
     return ledger
 
 
@@ -274,10 +281,10 @@ def paper_account_snapshot(
         "equity": cash + unrealized,
         "fees_paid": float(ledger["fees_paid"]),
         "open_positions": len(ledger["positions"]),
-        "closed_trades": len(ledger["closed_trades"]),
+        "closed_trades": int(ledger["closed_trade_count"]),
         "wins": int(ledger["wins"]),
         "losses": int(ledger["losses"]),
-        "win_rate_pct": (100.0 * int(ledger["wins"]) / len(ledger["closed_trades"])) if ledger["closed_trades"] else 0.0,
+        "win_rate_pct": (100.0 * int(ledger["wins"]) / int(ledger["closed_trade_count"])) if ledger["closed_trade_count"] else 0.0,
     }
 
 
@@ -348,6 +355,7 @@ def close_paper_position(
         "exit_reason": exit_data["reason"],
         "paper": True,
     }
+    ledger["closed_trade_count"] = int(ledger["closed_trade_count"]) + 1
     ledger["closed_trades"].append(closed)
     if len(ledger["closed_trades"]) > 500:
         del ledger["closed_trades"][:-500]
