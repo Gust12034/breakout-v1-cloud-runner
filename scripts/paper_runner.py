@@ -437,6 +437,9 @@ def main() -> int:
     slippage_bps = finite_number(os.getenv("PAPER_SLIPPAGE_BPS", "10"), "PAPER_SLIPPAGE_BPS")
     if not 0 <= slippage_bps <= 500:
         raise ValueError("PAPER_SLIPPAGE_BPS must be between 0 and 500 bps")
+    symbol_delay_sec = finite_number(os.getenv("SYMBOL_PROCESS_DELAY_SEC", "0.12"), "SYMBOL_PROCESS_DELAY_SEC")
+    if not 0 <= symbol_delay_sec <= 2:
+        raise ValueError("SYMBOL_PROCESS_DELAY_SEC must be between 0 and 2 seconds")
     initial_capital = finite_number(os.getenv("PAPER_INITIAL_CAPITAL", str(INITIAL_CAPITAL)), "PAPER_INITIAL_CAPITAL")
     if initial_capital <= 0:
         raise ValueError("PAPER_INITIAL_CAPITAL must be positive")
