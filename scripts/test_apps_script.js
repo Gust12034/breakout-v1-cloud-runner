@@ -465,6 +465,28 @@ assert.equal(inProgressResponse.retryable, true);
 assert.equal(inProgressResponse.error, 'report_in_progress');
 context.finishReportRequest_(inProgressId, false);
 
+// Simulate a prior attempt that appended its first row and then failed.
+// The retry must append only the missing event rows while reporting the full receipt count.
+const partialId = 'paper-report-partial-0001';
+eventsSheet.appendRow([partialId + ':0', '2026-12-09T12:00:00Z', 'warmup', 'already persisted row', '{}']);
+const beforePartialRetry = eventsSheet.getLastRow();
+const partialBody = {
+  request_id: partialId,
+  events: [
+    { kind: 'warmup', message: 'already persisted row', payload: {} },
+    { kind: 'paper_portfolio_summary', message: 'missing row', payload: {} }
+  ],
+  strategy_state: { symbols: {} },
+  snapshot: { run_status: 'success', run_mode: 'four_hour_analysis_and_paper_execution' }
+};
+const partialRetry = JSON.parse(context.handleReport_(partialBody).content);
+assert.equal(eventsSheet.getLastRow() - beforePartialRetry, 1, 'partial retry should append only the missing row');
+assert.equal(partialRetry.events_received, 2);
+assert.equal(partialRetry.events_saved, 2, 'telemetry should count the entire logical report');
+assert.equal(partialRetry.events_appended, 1);
+assert.equal(partialRetry.events_deduplicated, 1);
+assert.equal(partialRetry.idempotency_protocol, 'request_id-v1');
+
 // Batched BotState updates should use one sheet write for multiple related keys.
 const stateSheet = spreadsheet.getSheetByName('BotState');
 const stateWritesBefore = stateSheet.writeCalls;
@@ -518,3 +540,4 @@ console.log('PASS: server repairs a missing run_end on completed reports');
 console.log('PASS: report request IDs deduplicate retries and reject concurrent duplicates');
 console.log('PASS: BotState related values are persisted in a single batch write');
 console.log('PASS: startup report persistence does not wait on Telegram delivery');
+console.log('PASS: partial event-batch retries append only missing deterministic event IDs');
