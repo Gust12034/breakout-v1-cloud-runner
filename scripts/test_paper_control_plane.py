@@ -36,6 +36,9 @@ class FakeSession:
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
+        if isinstance(outcome, FakeResponse):
+            outcome.data["request_id"] = json.get("request_id")
+            outcome.data["idempotency_protocol"] = "request_id-v1"
         return outcome
 
 
@@ -94,6 +97,16 @@ class ControlPlaneTests(unittest.TestCase):
         with self.assertRaises(client.ControlPlaneError):
             instance.report(events=[], strategy_state={}, snapshot={})
         self.assertEqual(len(instance.session.calls), 1)
+
+    def test_old_apps_script_without_idempotency_ack_is_rejected(self):
+        instance = self.make_client([FakeResponse({"ok": True})])
+        # Simulate a stale deployment that accepts reports but ignores request_id.
+        def stale_post(url, json, timeout):
+            instance.session.calls.append({"url": url, "json": json, "timeout": timeout})
+            return FakeResponse({"ok": True, "events_saved": len(json.get("events", []))})
+        instance.session.post = stale_post
+        with self.assertRaisesRegex(client.ControlPlaneError, "deployment is outdated"):
+            instance.report(events=[], strategy_state={}, snapshot={})
 
 
 if __name__ == "__main__":
