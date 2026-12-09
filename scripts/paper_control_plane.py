@@ -124,7 +124,7 @@ class ControlPlane:
         # One ID is generated per logical report, not per HTTP attempt. Apps Script
         # records it so a timed-out request can be retried without duplicate rows.
         request_id = uuid.uuid4().hex
-        return self._post(
+        result = self._post(
             {
                 "action": "report",
                 "request_id": request_id,
@@ -136,6 +136,14 @@ class ControlPlane:
             retries=3,
             retry_retryable_response=True,
         )
+        # Require proof that the deployed Apps Script understands idempotency.
+        # An older /exec deployment may accept request_id but silently ignore it.
+        if result.get("request_id") != request_id or result.get("idempotency_protocol") != "request_id-v1":
+            raise ControlPlaneError(
+                "Apps Script deployment is outdated: report request_id acknowledgement is missing; "
+                "deploy the current Code.gs before running the Bot"
+            )
+        return result
 
 
 def event(kind: str, message: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
