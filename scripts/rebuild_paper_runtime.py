@@ -144,7 +144,10 @@ def main() -> int:
         if len(runner_candidates) != 1:
             raise RuntimeError("Runtime must contain exactly one runner.py.")
         if len(control_plane_candidates) != 1:
-            raise RuntimeError("Runtime must contain exactly one control_plane.py.")
+            raise RuntimeError(
+                "Runtime must contain exactly one control_plane.py; found " +
+                str(len(control_plane_candidates)) + ": " + ", ".join(control_plane_candidates[:5])
+            )
         runner_name = runner_candidates[0]
         control_plane_name = control_plane_candidates[0]
         dropped_legacy_files = 0
@@ -272,5 +275,7 @@ if __name__ == "__main__":
         print(f"[FAIL] Paper runtime syntax validation failed: line={exc.lineno}, column={exc.offset}, message={exc.msg}.")
         raise SystemExit(1)
     except Exception as exc:
-        print(f"[FAIL] Paper runtime rebuild aborted ({type(exc).__name__}); details withheld.")
+        # Exception messages contain validation reasons and file paths, never the passphrase.
+        detail = " ".join(str(exc).split())[:240]
+        print(f"[FAIL] Paper runtime rebuild aborted ({type(exc).__name__}): {detail}")
         raise SystemExit(1)
