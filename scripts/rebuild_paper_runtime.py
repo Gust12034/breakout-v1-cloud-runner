@@ -25,6 +25,7 @@ KDF_ITERATIONS = 600_000
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_RUNNER = ROOT / "scripts" / "paper_runner.py"
 PAPER_TESTS = ROOT / "scripts" / "test_paper_runner.py"
+PAPER_CONTROL_PLANE = ROOT / "scripts" / "paper_control_plane.py"
 
 
 def crypto_modules():
@@ -107,8 +108,12 @@ def main() -> int:
 
     paper_source = PAPER_RUNNER.read_text(encoding="utf-8")
     tests_source = PAPER_TESTS.read_text(encoding="utf-8")
+    if not PAPER_CONTROL_PLANE.is_file():
+        raise RuntimeError("The reliable paper control-plane client is missing.")
+    control_plane_source = PAPER_CONTROL_PLANE.read_text(encoding="utf-8")
     compile(paper_source, "paper_runner.py", "exec")
     compile(tests_source, "tests/test_paper_runner.py", "exec")
+    compile(control_plane_source, "control_plane.py", "exec")
 
     # The paper engine is deliberately independent of all exchange clients/order APIs.
     forbidden = (
@@ -135,9 +140,13 @@ def main() -> int:
     seen: set[str] = set()
     with zipfile.ZipFile(BytesIO(plain), "r") as source_zip:
         runner_candidates = [n for n in source_zip.namelist() if PurePosixPath(n).name == "runner.py"]
+        control_plane_candidates = [n for n in source_zip.namelist() if PurePosixPath(n).name == "control_plane.py"]
         if len(runner_candidates) != 1:
             raise RuntimeError("Runtime must contain exactly one runner.py.")
+        if len(control_plane_candidates) != 1:
+            raise RuntimeError("Runtime must contain exactly one control_plane.py.")
         runner_name = runner_candidates[0]
+        control_plane_name = control_plane_candidates[0]
         dropped_legacy_files = 0
         drop_module_names = {"bitget_demo.py", "dynamic_leverage.py"}
         drop_test_names = {
@@ -183,6 +192,9 @@ def main() -> int:
                     # Replace previously injected paper files, avoiding duplicate ZIP names.
                     seen.add(name)
                     data = paper_source.encode("utf-8") if name == "paper_runner.py" else tests_source.encode("utf-8")
+                elif name == control_plane_name:
+                    seen.add(name)
+                    data = control_plane_source.encode("utf-8")
                 elif name == runner_name:
                     seen.add(name)
                     data = replace_runner_entrypoint(source_zip.read(name).decode("utf-8")).encode("utf-8")
@@ -194,6 +206,8 @@ def main() -> int:
                 target_zip.writestr("paper_runner.py", paper_source.encode("utf-8"))
             if "tests/test_paper_runner.py" not in seen:
                 target_zip.writestr("tests/test_paper_runner.py", tests_source.encode("utf-8"))
+            if control_plane_name not in seen:
+                raise RuntimeError("The reliable control_plane.py client was not injected into the encrypted runtime.")
 
     zip_bytes = rebuilt.getvalue()
     with zipfile.ZipFile(BytesIO(zip_bytes), "r") as check_zip:
@@ -223,8 +237,11 @@ def main() -> int:
 
     runtime_paper = runtime_root / "paper_runner.py"
     runtime_runner = runtime_root / Path(*PurePosixPath(runner_name).parts)
+    runtime_control_plane = runtime_root / Path(*PurePosixPath(control_plane_name).parts)
     if not runtime_paper.is_file() or "paper_main()" not in runtime_runner.read_text(encoding="utf-8"):
         raise RuntimeError("Extracted runtime does not point runner.py to the paper engine.")
+    if not runtime_control_plane.is_file() or "report_in_progress" not in runtime_control_plane.read_text(encoding="utf-8"):
+        raise RuntimeError("Extracted runtime is missing the idempotent report-retry client.")
     if (runtime_root / "bitget_demo.py").exists() or (runtime_root / "dynamic_leverage.py").exists():
         raise RuntimeError("Legacy exchange execution modules were not removed from the runtime.")
     for path in runtime_root.rglob("*.py"):
@@ -242,6 +259,7 @@ def main() -> int:
     print("[PASS] Legacy Bitget order client, dynamic exchange leverage module and dependent tests were removed.")
     print("[PASS] Paper engine contains no exchange client, live ticker, leverage, or order-entry call.")
     print("[PASS] Paper engine and regression tests were embedded in the encrypted runtime.")
+    print("[PASS] Idempotent report client with bounded transient retries was embedded in the encrypted runtime.")
     print("[PASS] AES-GCM encrypt/decrypt round-trip and archive integrity checks passed.")
     print("[PASS] Updated encrypted payload checksum.")
     return 0
