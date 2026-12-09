@@ -431,6 +431,55 @@ assert.equal(eventsSheet.getLastRow() - eventRowsBeforeSuppressedReport, 2, 'not
 assert.equal(telegramRequests.length, telegramCountBeforeSuppressedReport, 'all-off must not call Telegram');
 context.executeTelegramCommand_('/notify all on');
 
+// Final snapshots must carry run_end even when an older runner omitted the event.
+// A retry with the same request_id must not append duplicate rows or resend Telegram.
+const idempotentBody = {
+  request_id: 'paper-report-test-0001',
+  events: [{ kind: 'paper_portfolio_summary', message: 'fallback lifecycle test', payload: {} }],
+  strategy_state: { symbols: {} },
+  snapshot: {
+    run_status: 'success',
+    run_mode: 'four_hour_analysis_and_paper_execution',
+    run_started_at: '2026-11-26 11:10:00 UTC',
+    run_finished_at: '2026-11-26 11:10:05 UTC',
+    trading_enabled: false,
+    bot_trading_enabled_configured: false
+  }
+};
+const fallbackResponse = JSON.parse(context.handleReport_(idempotentBody).content);
+assert.equal(fallbackResponse.run_end_events_received, 1, 'server must add a missing final lifecycle event');
+assert.equal(fallbackResponse.run_end_events_saved, 1, 'server must persist its repaired run_end');
+assert.equal(fallbackResponse.request_id, idempotentBody.request_id);
+const rowsAfterFirstIdempotentReport = eventsSheet.getLastRow();
+const duplicateResponse = JSON.parse(context.handleReport_(idempotentBody).content);
+assert.equal(duplicateResponse.duplicate, true, 'completed request IDs must return a duplicate acknowledgement');
+assert.equal(eventsSheet.getLastRow(), rowsAfterFirstIdempotentReport, 'a retried report must not append duplicate events');
+
+// A concurrent copy of a report already being processed must ask the client to retry.
+const inProgressId = 'paper-report-in-progress-0001';
+assert.equal(context.claimReportRequest_(inProgressId), 'claimed');
+const inProgressResponse = JSON.parse(context.handleReport_({
+  request_id: inProgressId, events: [], strategy_state: {}, snapshot: {}
+}).content);
+assert.equal(inProgressResponse.retryable, true);
+assert.equal(inProgressResponse.error, 'report_in_progress');
+context.finishReportRequest_(inProgressId, false);
+
+// Batched BotState updates should use one sheet write for multiple related keys.
+const stateSheet = spreadsheet.getSheetByName('BotState');
+const stateWritesBefore = stateSheet.writeCalls;
+context.setStateValuesBatch_({ 'batch-test-a': 'A', 'batch-test-b': 'B' });
+assert.equal(stateSheet.writeCalls - stateWritesBefore, 1, 'BotState batch updates must be a single write');
+
+const startupTelegramCount = telegramRequests.length;
+context.handleReport_({
+  request_id: 'paper-startup-report-0001',
+  events: [{ kind: 'run_start', message: 'startup only' }],
+  strategy_state: {},
+  snapshot: { run_started_at: '2026-11-26 12:00:00 UTC' }
+});
+assert.equal(telegramRequests.length, startupTelegramCount, 'startup acknowledgement should not block report persistence on Telegram');
+
 const beforeOverflow = eventsSheet.getLastRow();
 assert.throws(
   () => context.handleReport_({
@@ -465,3 +514,7 @@ console.log('PASS: /status distinguishes GitHub Bot setting from the last Bot ex
 console.log('PASS: /status reports effective configurable portfolio limits');
 console.log('PASS: oversized event batches fail closed without partial append');
 console.log('PASS: oversized state values preserve the previous good value');
+console.log('PASS: server repairs a missing run_end on completed reports');
+console.log('PASS: report request IDs deduplicate retries and reject concurrent duplicates');
+console.log('PASS: BotState related values are persisted in a single batch write');
+console.log('PASS: startup report persistence does not wait on Telegram delivery');
