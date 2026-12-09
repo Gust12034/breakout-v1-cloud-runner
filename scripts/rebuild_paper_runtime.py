@@ -23,8 +23,6 @@ MAGIC = b"B1DYNENC1"
 AAD = b"Breakout-V1-Demo-Encrypted-Bundle-v1"
 KDF_ITERATIONS = 600_000
 ROOT = Path(__file__).resolve().parents[1]
-PAPER_RUNNER = ROOT / "scripts" / "paper_runner.py"
-PAPER_TESTS = ROOT / "scripts" / "test_paper_runner.py"
 PAPER_CONTROL_PLANE = ROOT / "scripts" / "paper_control_plane.py"
 
 
@@ -98,16 +96,20 @@ def main() -> int:
     parser.add_argument("--input", required=True)
     parser.add_argument("--checksum-file", required=True)
     parser.add_argument("--runtime-output", required=True)
+    parser.add_argument("--paper-source", required=True)
+    parser.add_argument("--paper-tests-source", required=True)
     args = parser.parse_args()
 
     passphrase = os.environ.get("BOT_BUNDLE_PASSPHRASE", "")
     if len(passphrase) < 32:
         raise RuntimeError("Required bundle decryption secret is unavailable.")
-    if not PAPER_RUNNER.is_file() or not PAPER_TESTS.is_file():
-        raise RuntimeError("Paper runner source or regression tests are missing.")
+    paper_runner_path = Path(args.paper_source).resolve()
+    paper_tests_path = Path(args.paper_tests_source).resolve()
+    if not paper_runner_path.is_file() or not paper_tests_path.is_file():
+        raise RuntimeError("Decrypted paper runner source or regression tests are missing.")
 
-    paper_source = PAPER_RUNNER.read_text(encoding="utf-8")
-    tests_source = PAPER_TESTS.read_text(encoding="utf-8")
+    paper_source = paper_runner_path.read_text(encoding="utf-8")
+    tests_source = paper_tests_path.read_text(encoding="utf-8")
     if not PAPER_CONTROL_PLANE.is_file():
         raise RuntimeError("The reliable paper control-plane client is missing.")
     control_plane_source = PAPER_CONTROL_PLANE.read_text(encoding="utf-8")
