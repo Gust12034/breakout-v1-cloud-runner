@@ -160,10 +160,18 @@ def main() -> int:
             requested = as_int(market.get("requested_count"))
             analyzed = as_int(market.get("analyzed_count"))
             errors = as_int(market.get("error_count"))
+            print(
+                f"[MARKET] requested={requested}; analyzed={analyzed}; errors={errors}; "
+                f"complete={str(market.get('complete')).lower()}; signals={len(market.get('signals') or [])}"
+            )
             if min(requested, analyzed, errors) < 0 or analyzed > requested:
                 issues.append("market_scan counters are invalid")
-            if market.get("complete") is True and (analyzed != requested or errors != 0):
-                issues.append("market_scan is marked complete with inconsistent counters")
+            if snapshot.get("analysis_performed") is not True:
+                issues.append("Bot run did not confirm that market analysis was performed")
+            if requested < 1:
+                issues.append("market_scan selected no symbols for analysis")
+            if analyzed != requested or errors != 0 or market.get("complete") is not True:
+                issues.append("market scan is incomplete: every selected symbol must be analyzed without errors")
 
     if not isinstance(report, dict):
         issues.append("report_delivery telemetry is missing; the latest Code.gs deployment is required")
@@ -175,8 +183,11 @@ def main() -> int:
         attempts = as_int(report.get("notifications_attempted"))
         errors = as_int(report.get("notification_errors"))
         telegram_status = str(report.get("notification_status") or "missing")
+        request_id = str(report.get("request_id") or "")
+        idempotency_protocol = str(report.get("idempotency_protocol") or "")
         print(
             f"[REPORT] received={received}; saved={saved}; run_end={run_end_saved}/{run_end_received}; "
+            f"request_id_ack={'yes' if request_id else 'no'}; protocol={idempotency_protocol or 'missing'}; "
             f"[TELEGRAM] status={telegram_status}; attempted={attempts}; errors={errors}"
         )
         if received < 0 or saved != received:
@@ -185,6 +196,8 @@ def main() -> int:
             issues.append("run_end event was not confirmed in the saved report")
         if attempts < 0 or errors < 0 or errors > 0:
             issues.append("Telegram delivery telemetry reports invalid counters or delivery errors")
+        if not request_id or idempotency_protocol != "request_id-v1":
+            issues.append("deployed Apps Script did not acknowledge the idempotent request_id protocol")
         if attempts > 0 and telegram_status != "sent":
             issues.append("Telegram notification was attempted but not confirmed sent")
         if attempts == 0 and telegram_status not in {"skipped", "sent"}:
