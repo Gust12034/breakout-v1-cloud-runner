@@ -384,6 +384,7 @@ function handleReport_(body) {
   if (claim === 'done') {
     return jsonOutput_({
       ok: true, duplicate: true, request_id: requestId,
+      idempotency_protocol: 'request_id-v1',
       delivery_metadata_saved: true, events_received: 0, events_saved: 0
     });
   }
