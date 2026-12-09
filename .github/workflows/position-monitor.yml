@@ -132,7 +132,9 @@ jobs:
           RISK_PER_POSITION_PCT: ${{ vars.RISK_PER_POSITION_PCT || '6.5' }}
         run: |
           set +e
-          python "$RUNNER_TEMP/breakout_runtime/runner.py" --monitor-only > "$RUNNER_TEMP/breakout_monitor.log" 2>&1
+          RAW_LOG="$GITHUB_WORKSPACE/breakout_monitor.raw.log"
+          : > "$RAW_LOG"
+          python "$RUNNER_TEMP/breakout_runtime/runner.py" --monitor-only > "$RAW_LOG" 2>&1
           rc=$?
           echo "runner_exit_code=$rc" >> "$GITHUB_OUTPUT"
           echo "Position monitor exited with code $rc; sanitized diagnostics will be published below."
@@ -140,14 +142,16 @@ jobs:
       - name: Publish sanitized runtime diagnostics
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/breakout_monitor.log" ]; then
+          RAW_LOG="$GITHUB_WORKSPACE/breakout_monitor.raw.log"
+          SAFE_LOG="$GITHUB_WORKSPACE/breakout_monitor.sanitized.log"
+          if [ -f "$RAW_LOG" ]; then
             python scripts/sanitize_runner_log.py \
-              --input "$RUNNER_TEMP/breakout_monitor.log" \
-              --output "$RUNNER_TEMP/breakout_monitor.sanitized.log" \
+              --input "$RAW_LOG" \
+              --output "$SAFE_LOG" \
               --emit
           else
-            printf '%s\n' '[LOG] Position monitor did not create a log file.' > "$RUNNER_TEMP/breakout_monitor.sanitized.log"
-            cat "$RUNNER_TEMP/breakout_monitor.sanitized.log"
+            printf '%s\n' '[LOG] Position monitor log path was not created.' > "$SAFE_LOG"
+            cat "$SAFE_LOG"
           fi
 
       - name: Upload sanitized runtime diagnostics
@@ -155,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: breakout-position-monitor-sanitized-log-${{ github.run_id }}
-          path: ${{ runner.temp }}/breakout_monitor.sanitized.log
+          path: ${{ github.workspace }}/breakout_monitor.sanitized.log
           if-no-files-found: warn
           retention-days: 14
 
