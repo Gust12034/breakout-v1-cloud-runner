@@ -420,12 +420,14 @@ function handleReportCore_(body, requestId) {
 
   // Prepare every row before writing anything. Never silently truncate events:
   // critical alerts and the final run_end event must survive a noisy market scan.
-  const eventRows = events.map(evt => {
+  const eventRows = events.map((evt, index) => {
     evt = evt && typeof evt === 'object' ? evt : {};
     const kind = String(evt.kind || 'event').slice(0, 100);
     const message = String(evt.message || kind).slice(0, 4000);
     const payload = evt.payload && typeof evt.payload === 'object' ? evt.payload : {};
-    return [Utilities.getUuid(), now, kind, message, serializeJsonCell_(payload, MAX_CELL_JSON_CHARS)];
+    // Stable event IDs make partial report retries safe as well as completed retries.
+    const eventId = requestId ? requestId + ':' + index : Utilities.getUuid();
+    return [eventId, now, kind, message, serializeJsonCell_(payload, MAX_CELL_JSON_CHARS)];
   });
 
   let positionsUpdated = 0;
@@ -436,12 +438,24 @@ function handleReportCore_(body, requestId) {
     // an arbitrary 100-row limit; oversized payload cells are compacted safely.
     if (eventRows.length) {
       const eventsSheet = getSheet_('Events', EVENT_HEADERS);
+      let rowsToAppend = eventRows;
+      let alreadyPersisted = 0;
+      if (requestId && eventsSheet.getLastRow() > 1) {
+        // A prior attempt may have appended some batches before a transient Apps Script
+        // failure. Reuse deterministic request_id:index row IDs to append only missing rows.
+        const existingIds = eventsSheet.getRange(2, 1, eventsSheet.getLastRow() - 1, 1).getValues();
+        const seen = Object.create(null);
+        existingIds.forEach(row => { seen[String(row[0] || '')] = true; });
+        rowsToAppend = eventRows.filter(row => !seen[String(row[0])]);
+        alreadyPersisted = eventRows.length - rowsToAppend.length;
+      }
       const firstRow = eventsSheet.getLastRow() + 1;
-      for (let offset = 0; offset < eventRows.length; offset += REPORT_EVENT_BATCH_SIZE) {
-        const batch = eventRows.slice(offset, offset + REPORT_EVENT_BATCH_SIZE);
+      for (let offset = 0; offset < rowsToAppend.length; offset += REPORT_EVENT_BATCH_SIZE) {
+        const batch = rowsToAppend.slice(offset, offset + REPORT_EVENT_BATCH_SIZE);
         eventsSheet.getRange(firstRow + offset, 1, batch.length, EVENT_HEADERS.length).setValues(batch);
       }
       positionsUpdated = persistPositionEventsBatch_(events, now);
+      body._event_rows_already_persisted = alreadyPersisted;
     }
 
     // Commit the final snapshot only after event/position persistence succeeds.
@@ -482,9 +496,12 @@ function handleReportCore_(body, requestId) {
   const delivery = {
     report_id: makeReportId_(snapshot, events),
     request_id: requestId || null,
+    idempotency_protocol: 'request_id-v1',
     recorded_at: new Date().toISOString(),
     events_received: events.length,
     events_saved: eventRows.length,
+    events_appended: eventRows.length - Number(body._event_rows_already_persisted || 0),
+    events_deduplicated: Number(body._event_rows_already_persisted || 0),
     positions_updated: positionsUpdated,
     run_end_events_received: runEndCount,
     run_end_events_saved: eventRows.filter(row => row[2] === 'run_end').length,
