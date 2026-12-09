@@ -191,39 +191,59 @@ function sheetRowsAsObjects_(sheet, headers) {
     return object;
   });
 }
-function setStateValue_(key, value) {
-  const sheet = getSheet_('BotState', STATE_HEADERS);
-  const text = String(value);
-  const chunkPrefix = key + '__chunk_';
-  // Validate capacity before deleting the previous good value.
+function setStateValuesBatch_(updates) {
+  const keys = Object.keys(updates || {});
+  if (!keys.length) return;
   const chunkSize = 35000;
-  const count = Math.ceil(text.length / chunkSize);
-  if (count > 100) {
-    throw new Error('BotState value exceeds the supported 100-chunk limit for key: ' + key);
-  }
-  const last = sheet.getLastRow();
-  const rows = last > 1 ? sheet.getRange(2, 1, last - 1, 3).getValues() : [];
-  // Remove the previous value and any old chunks only after validation succeeds.
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const storedKey = String(rows[i][0] || '');
-    if (storedKey === key || storedKey.indexOf(chunkPrefix) === 0) {
-      sheet.deleteRow(i + 2);
+  const prepared = [];
+
+  // Validate every replacement before touching the existing good state.
+  keys.forEach(key => {
+    const value = String(updates[key]);
+    const count = Math.ceil(value.length / chunkSize);
+    if (count > 100) {
+      throw new Error('BotState value exceeds the supported 100-chunk limit for key: ' + key);
     }
-  }
+    prepared.push({ key: key, value: value, count: count });
+  });
+
+  const sheet = getSheet_('BotState', STATE_HEADERS);
+  const last = sheet.getLastRow();
+  const existing = last > 1 ? sheet.getRange(2, 1, last - 1, 3).getValues() : [];
+  const keySet = Object.create(null);
+  const prefixes = keys.map(key => key + '__chunk_');
+  keys.forEach(key => keySet[key] = true);
+
+  const rows = existing.filter(row => {
+    const storedKey = String(row[0] || '');
+    if (!storedKey && !String(row[1] || '') && !String(row[2] || '')) return false;
+    if (keySet[storedKey]) return false;
+    return !prefixes.some(prefix => storedKey.indexOf(prefix) === 0);
+  });
+
   const now = new Date().toISOString();
-  // Google Sheets cells have a 50,000-character limit. Keep a margin below it.
-  if (text.length <= chunkSize) {
-    sheet.appendRow([key, text, now]);
-    return;
-  }
-  const rowsToWrite = [[key, '__CHUNKED__:' + count, now]];
-  for (let i = 0; i < count; i++) {
-    const part = text.slice(i * chunkSize, (i + 1) * chunkSize);
-    const suffix = ('000' + i).slice(-3);
-    rowsToWrite.push([chunkPrefix + suffix, part, now]);
-  }
-  const firstRow = sheet.getLastRow() + 1;
-  sheet.getRange(firstRow, 1, rowsToWrite.length, 3).setValues(rowsToWrite);
+  prepared.forEach(item => {
+    if (item.value.length <= chunkSize) {
+      rows.push([item.key, item.value, now]);
+      return;
+    }
+    rows.push([item.key, '__CHUNKED__:' + item.count, now]);
+    for (let i = 0; i < item.count; i++) {
+      const suffix = ('000' + i).slice(-3);
+      rows.push([item.key + '__chunk_' + suffix, item.value.slice(i * chunkSize, (i + 1) * chunkSize), now]);
+    }
+  });
+
+  // One bounded read and one batch write replace multiple deleteRow/appendRow calls.
+  const writeLength = Math.max(existing.length, rows.length);
+  while (rows.length < writeLength) rows.push(['', '', '']);
+  if (writeLength) sheet.getRange(2, 1, writeLength, 3).setValues(rows);
+}
+
+function setStateValue_(key, value) {
+  const updates = {};
+  updates[key] = value;
+  setStateValuesBatch_(updates);
 }
 
 function ensureStateValueIfMissing_(key, defaultValue) {
@@ -273,7 +293,118 @@ function getBotState_() {
   };
 }
 
+const REPORT_REQUESTS_PROPERTY_KEY = 'B1D_REPORT_RECENT_REQUESTS_JSON';
+const REPORT_REQUEST_PROCESSING_TTL_MS = 12 * 60 * 1000;
+const REPORT_REQUEST_RETENTION_MS = 48 * 60 * 60 * 1000;
+const REPORT_REQUEST_HISTORY_LIMIT = 24;
+
+function claimReportRequest_(requestId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = scriptProps_();
+    const now = Date.now();
+    const parsed = safeJsonParse_(props.getProperty(REPORT_REQUESTS_PROPERTY_KEY), []);
+    const records = (Array.isArray(parsed) ? parsed : []).filter(record =>
+      record && record.id && now - Number(record.updated_at_ms || 0) < REPORT_REQUEST_RETENTION_MS
+    );
+    const existing = records.filter(record => String(record.id) === requestId).slice(-1)[0];
+    if (existing && existing.status === 'done') return 'done';
+    if (existing && existing.status === 'processing' &&
+        now - Number(existing.updated_at_ms || 0) < REPORT_REQUEST_PROCESSING_TTL_MS) {
+      return 'processing';
+    }
+
+    const remaining = records.filter(record => String(record.id) !== requestId);
+    remaining.push({ id: requestId, status: 'processing', updated_at_ms: now });
+    while (remaining.length > REPORT_REQUEST_HISTORY_LIMIT) remaining.shift();
+    props.setProperty(REPORT_REQUESTS_PROPERTY_KEY, JSON.stringify(remaining));
+    return 'claimed';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function finishReportRequest_(requestId, succeeded) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = scriptProps_();
+    const parsed = safeJsonParse_(props.getProperty(REPORT_REQUESTS_PROPERTY_KEY), []);
+    const records = Array.isArray(parsed) ? parsed : [];
+    let found = false;
+    const updated = records.map(record => {
+      if (!record || String(record.id) !== requestId) return record;
+      found = true;
+      return succeeded
+        ? { id: requestId, status: 'done', updated_at_ms: Date.now() }
+        : null;
+    }).filter(Boolean);
+    if (succeeded && !found) {
+      updated.push({ id: requestId, status: 'done', updated_at_ms: Date.now() });
+    }
+    while (updated.length > REPORT_REQUEST_HISTORY_LIMIT) updated.shift();
+    props.setProperty(REPORT_REQUESTS_PROPERTY_KEY, JSON.stringify(updated));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function handleReport_(body) {
+  body = body && typeof body === 'object' ? body : {};
+  const requestId = String(body.request_id || '').trim();
+  const snapshot = body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : {};
+  const events = Array.isArray(body.events) ? body.events.slice() : [];
+
+  // Enforce a final lifecycle record server-side. This also repairs reports
+  // from older encrypted runners that omitted run_end despite a finished snapshot.
+  if (snapshot.run_finished_at &&
+      !events.some(evt => evt && String(evt.kind || '') === 'run_end')) {
+    const status = String(snapshot.run_status || 'unknown');
+    events.push({
+      kind: 'run_end',
+      message: 'اجرای شبیه‌سازی داخلی پایان یافت؛ وضعیت: ' + status,
+      payload: {
+        status: status,
+        mode: 'PAPER_SIMULATION',
+        new_entries_this_run: snapshot.new_entries_this_run || 0,
+        recovered_by_control_plane: true
+      }
+    });
+  }
+
+  const normalizedBody = { ...body, events: events };
+  if (!requestId) return handleReportCore_(normalizedBody, '');
+
+  if (!/^[A-Za-z0-9._:-]{16,128}$/.test(requestId)) {
+    throw new Error('Invalid report request_id; expected 16-128 safe characters.');
+  }
+
+  const claim = claimReportRequest_(requestId);
+  if (claim === 'done') {
+    return jsonOutput_({
+      ok: true, duplicate: true, request_id: requestId,
+      delivery_metadata_saved: true, events_received: 0, events_saved: 0
+    });
+  }
+  if (claim === 'processing') {
+    return jsonOutput_({
+      ok: false, retryable: true, error: 'report_in_progress', request_id: requestId
+    });
+  }
+
+  try {
+    const result = handleReportCore_(normalizedBody, requestId);
+    finishReportRequest_(requestId, true);
+    return result;
+  } catch (err) {
+    try { finishReportRequest_(requestId, false); }
+    catch (claimError) { console.error('Could not release failed report request claim.'); }
+    throw err;
+  }
+}
+
+function handleReportCore_(body, requestId) {
   const events = Array.isArray(body.events) ? body.events : [];
   if (events.length > MAX_REPORT_EVENTS) {
     throw new Error(
@@ -314,14 +445,17 @@ function handleReport_(body) {
     }
 
     // Commit the final snapshot only after event/position persistence succeeds.
-    setStateValue_('strategy_state_json', JSON.stringify(strategyState));
-    setStateValue_('snapshot_json', JSON.stringify(snapshot));
+    const stateUpdates = {
+      strategy_state_json: JSON.stringify(strategyState),
+      snapshot_json: JSON.stringify(snapshot),
+      updated_at: now
+    };
     if (String(snapshot.run_mode || '') === 'position_monitor') {
-      setStateValue_('monitor_snapshot_json', JSON.stringify(snapshot));
+      stateUpdates.monitor_snapshot_json = JSON.stringify(snapshot);
     } else {
-      setStateValue_('bot_snapshot_json', JSON.stringify(snapshot));
+      stateUpdates.bot_snapshot_json = JSON.stringify(snapshot);
     }
-    setStateValue_('updated_at', now);
+    setStateValuesBatch_(stateUpdates);
   } finally {
     lock.releaseLock();
   }
@@ -329,7 +463,9 @@ function handleReport_(body) {
   let notificationsAttempted = 0;
   let notificationErrors = 0;
   let notificationErrorType = '';
-  const notificationMessage = buildReportNotification_(events);
+  // Startup acknowledgements are persisted but do not make a Telegram network
+  // call. The completed report contains the lifecycle events and sends one summary.
+  const notificationMessage = snapshot.run_finished_at ? buildReportNotification_(events) : '';
   if (notificationMessage) {
     notificationsAttempted = 1;
     try {
@@ -345,12 +481,13 @@ function handleReport_(body) {
   const runEndCount = events.filter(evt => String((evt && evt.kind) || '') === 'run_end').length;
   const delivery = {
     report_id: makeReportId_(snapshot, events),
+    request_id: requestId || null,
     recorded_at: new Date().toISOString(),
     events_received: events.length,
     events_saved: eventRows.length,
     positions_updated: positionsUpdated,
     run_end_events_received: runEndCount,
-    run_end_events_saved: runEndCount,
+    run_end_events_saved: eventRows.filter(row => row[2] === 'run_end').length,
     notifications_attempted: notificationsAttempted,
     notification_errors: notificationErrors,
     notification_error_type: notificationErrorType,
@@ -385,8 +522,8 @@ function persistReportDeliveryMetadata_(sourceSnapshot, delivery) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const state = getBotState_();
-    const current = state.snapshot && typeof state.snapshot === 'object' ? state.snapshot : {};
+    const stateValues = getStateValues_();
+    const current = safeJsonParse_(stateValues.snapshot_json, {});
     const sameRun =
       String(current.run_started_at || '') === String(sourceSnapshot.run_started_at || '') &&
       String(current.run_finished_at || '') === String(sourceSnapshot.run_finished_at || '') &&
@@ -396,25 +533,26 @@ function persistReportDeliveryMetadata_(sourceSnapshot, delivery) {
       return false;
     }
     current.report_delivery = delivery;
-    setStateValue_('snapshot_json', JSON.stringify(current));
 
     // Maintain separate latest snapshots for Bot and Position Monitor.
     // The monitor's own trading_enabled=false must not overwrite the last Bot run.
     const runSnapshotKey = String(sourceSnapshot.run_mode || '') === 'position_monitor'
       ? 'monitor_snapshot_json'
       : 'bot_snapshot_json';
-    const stateValues = getStateValues_();
     const runSnapshot = safeJsonParse_(stateValues[runSnapshotKey], {});
     const sameTypedRun =
       String(runSnapshot.run_started_at || '') === String(sourceSnapshot.run_started_at || '') &&
       String(runSnapshot.run_finished_at || '') === String(sourceSnapshot.run_finished_at || '') &&
       String(runSnapshot.run_mode || '') === String(sourceSnapshot.run_mode || '');
+    const updates = {
+      snapshot_json: JSON.stringify(current),
+      updated_at: new Date().toISOString()
+    };
     if (sameTypedRun) {
       runSnapshot.report_delivery = delivery;
-      setStateValue_(runSnapshotKey, JSON.stringify(runSnapshot));
+      updates[runSnapshotKey] = JSON.stringify(runSnapshot);
     }
-
-    setStateValue_('updated_at', new Date().toISOString());
+    setStateValuesBatch_(updates);
     return true;
   } finally {
     lock.releaseLock();
