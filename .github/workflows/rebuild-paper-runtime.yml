@@ -17,6 +17,7 @@ on:
       - "scripts/test_apps_script.js"
       - "scripts/three_pass_review.py"
       - "scripts/verify_report.py"
+      - "scripts/test_verify_report.py"
       - ".github/workflows/bot.yml"
       - ".github/workflows/position-monitor.yml"
       - "google-apps-script/Code.gs"
@@ -98,7 +99,7 @@ jobs:
           python scripts/test_paper_safety.py
           python scripts/test_workflow_safety.py
           python scripts/test_log_sanitizer.py
-          python -m unittest scripts.test_paper_control_plane -v
+          python -m unittest scripts.test_paper_control_plane scripts.test_verify_report -v
           python -m compileall -q scripts
           python scripts/three_pass_review.py --runtime-root "$RUNNER_TEMP/paper-runtime"
 
