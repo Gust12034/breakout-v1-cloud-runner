@@ -6,6 +6,8 @@ on:
     paths:
       - "scripts/paper_runner.py"
       - "scripts/test_paper_runner.py"
+      - "scripts/paper_control_plane.py"
+      - "scripts/test_paper_control_plane.py"
       - "scripts/rebuild_paper_runtime.py"
       - "scripts/test_paper_safety.py"
       - "scripts/test_workflow_safety.py"
@@ -68,6 +70,7 @@ jobs:
           python scripts/test_paper_safety.py
           python scripts/test_workflow_safety.py
           python scripts/test_log_sanitizer.py
+          python -m unittest scripts.test_paper_control_plane -v
           python -m compileall -q scripts
           python scripts/three_pass_review.py --runtime-root "$RUNNER_TEMP/paper-runtime"
 
@@ -94,7 +97,7 @@ jobs:
 
           git fetch origin main
           if ! git diff --quiet "$GITHUB_SHA" origin/main -- \
-              scripts/paper_runner.py scripts/test_paper_runner.py scripts/rebuild_paper_runtime.py; then
+              scripts/paper_runner.py scripts/test_paper_runner.py scripts/paper_control_plane.py scripts/test_paper_control_plane.py scripts/rebuild_paper_runtime.py; then
             echo "::error::Paper runtime sources changed while this validation was running. The stale encrypted build was not published."
             exit 1
           fi
