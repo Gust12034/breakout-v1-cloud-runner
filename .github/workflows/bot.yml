@@ -147,7 +147,9 @@ jobs:
           RISK_PER_POSITION_PCT: ${{ vars.RISK_PER_POSITION_PCT || '6.5' }}
         run: |
           set +e
-          python "$RUNNER_TEMP/breakout_runtime/runner.py" > "$RUNNER_TEMP/breakout_runner.log" 2>&1
+          RAW_LOG="$GITHUB_WORKSPACE/breakout_runner.raw.log"
+          : > "$RAW_LOG"
+          python "$RUNNER_TEMP/breakout_runtime/runner.py" > "$RAW_LOG" 2>&1
           rc=$?
           echo "runner_exit_code=$rc" >> "$GITHUB_OUTPUT"
           echo "Runner process exited with code $rc; sanitized diagnostics will be published below."
@@ -155,14 +157,16 @@ jobs:
       - name: Publish sanitized runtime diagnostics
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/breakout_runner.log" ]; then
+          RAW_LOG="$GITHUB_WORKSPACE/breakout_runner.raw.log"
+          SAFE_LOG="$GITHUB_WORKSPACE/breakout_runner.sanitized.log"
+          if [ -f "$RAW_LOG" ]; then
             python scripts/sanitize_runner_log.py \
-              --input "$RUNNER_TEMP/breakout_runner.log" \
-              --output "$RUNNER_TEMP/breakout_runner.sanitized.log" \
+              --input "$RAW_LOG" \
+              --output "$SAFE_LOG" \
               --emit
           else
-            printf '%s\n' '[LOG] Bot runner did not create a log file.' > "$RUNNER_TEMP/breakout_runner.sanitized.log"
-            cat "$RUNNER_TEMP/breakout_runner.sanitized.log"
+            printf '%s\n' '[LOG] Bot runner log path was not created.' > "$SAFE_LOG"
+            cat "$SAFE_LOG"
           fi
 
       - name: Upload sanitized runtime diagnostics
@@ -170,7 +174,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: breakout-bot-sanitized-log-${{ github.run_id }}
-          path: ${{ runner.temp }}/breakout_runner.sanitized.log
+          path: ${{ github.workspace }}/breakout_runner.sanitized.log
           if-no-files-found: warn
           retention-days: 14
 
