@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Static guard: active runtime must be paper-only and orderless."""
 from pathlib import Path
+import os
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PAPER = (ROOT / "scripts/paper_runner.py").read_text(encoding="utf-8").lower()
+paper_source = Path(os.environ.get("PAPER_RUNNER_SOURCE", ROOT / "scripts/paper_runner.py"))
+if not paper_source.is_file():
+    raise SystemExit("[FAIL] Decrypted paper source is missing from the temporary build workspace.")
+PAPER = paper_source.read_text(encoding="utf-8").lower()
 BOT = (ROOT / ".github/workflows/bot.yml").read_text(encoding="utf-8")
 MONITOR = (ROOT / ".github/workflows/position-monitor.yml").read_text(encoding="utf-8")
 SCHEDULER = (ROOT / "google-apps-script/CloudScheduler.gs").read_text(encoding="utf-8")
