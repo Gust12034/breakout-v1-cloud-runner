@@ -39,6 +39,22 @@ def parse_utc_timestamp(value: Any) -> datetime:
     raise ValueError("unsupported UTC timestamp format")
 
 
+def report_freshness_issue(value: Any, now: datetime | None = None) -> str | None:
+    try:
+        finished_at = parse_utc_timestamp(value)
+    except ValueError:
+        return "run_finished_at has an unsupported timestamp format"
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    age = reference - finished_at
+    if age < timedelta(minutes=-2):
+        return "persisted snapshot finish time is unexpectedly in the future"
+    if age > timedelta(minutes=20):
+        return "persisted snapshot is stale; this workflow did not persist a fresh run report"
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-root", required=True)
@@ -106,15 +122,9 @@ def main() -> int:
     if not finished:
         issues.append("run_finished_at is missing")
     else:
-        try:
-            finished_at = parse_utc_timestamp(finished)
-            report_age = datetime.now(timezone.utc) - finished_at
-            if report_age < timedelta(minutes=-2):
-                issues.append("persisted snapshot finish time is unexpectedly in the future")
-            elif report_age > timedelta(minutes=20):
-                issues.append("persisted snapshot is stale; this workflow did not persist a fresh run report")
-        except ValueError:
-            issues.append("run_finished_at has an unsupported timestamp format")
+        freshness_issue = report_freshness_issue(finished)
+        if freshness_issue:
+            issues.append(freshness_issue)
     if status != "success":
         issues.append("paper runner did not report success")
 
