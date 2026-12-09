@@ -243,7 +243,8 @@ def main() -> int:
     runtime_control_plane = runtime_root / Path(*PurePosixPath(control_plane_name).parts)
     if not runtime_paper.is_file() or "paper_main()" not in runtime_runner.read_text(encoding="utf-8"):
         raise RuntimeError("Extracted runtime does not point runner.py to the paper engine.")
-    if not runtime_control_plane.is_file() or "report_in_progress" not in runtime_control_plane.read_text(encoding="utf-8"):
+    control_plane_text = runtime_control_plane.read_text(encoding="utf-8") if runtime_control_plane.is_file() else ""
+    if "request_id" not in control_plane_text or "retryable" not in control_plane_text:
         raise RuntimeError("Extracted runtime is missing the idempotent report-retry client.")
     if (runtime_root / "bitget_demo.py").exists() or (runtime_root / "dynamic_leverage.py").exists():
         raise RuntimeError("Legacy exchange execution modules were not removed from the runtime.")
