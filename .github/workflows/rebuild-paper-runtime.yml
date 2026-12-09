@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "scripts/paper_runner.py"
-      - "scripts/test_paper_runner.py"
+      - "scripts/secure_source/paper_runner.py.enc"
+      - "scripts/secure_source/test_paper_runner.py.enc"
+      - "scripts/decrypt_protected_source.py"
       - "scripts/paper_control_plane.py"
       - "scripts/test_paper_control_plane.py"
       - "scripts/rebuild_paper_runtime.py"
@@ -56,6 +57,27 @@ jobs:
           fi
           echo "[PASS] Existing payload checksum is valid."
 
+      - name: Decrypt proprietary paper source into ephemeral workspace
+        env:
+          BOT_BUNDLE_PASSPHRASE: ${{ secrets.BOT_BUNDLE_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/protected_source"
+          python scripts/decrypt_protected_source.py decrypt \
+            --input scripts/secure_source/paper_runner.py.enc \
+            --output "$RUNNER_TEMP/protected_source/paper_runner.py" \
+            --label paper_runner.py
+          python scripts/decrypt_protected_source.py decrypt \
+            --input scripts/secure_source/test_paper_runner.py.enc \
+            --output "$RUNNER_TEMP/protected_source/test_paper_runner.py" \
+            --label test_paper_runner.py
+          test -s "$RUNNER_TEMP/protected_source/paper_runner.py"
+          test -s "$RUNNER_TEMP/protected_source/test_paper_runner.py"
+          if git ls-files --error-unmatch scripts/paper_runner.py scripts/test_paper_runner.py >/dev/null 2>&1; then
+            echo "::error::Protected plaintext source must not be tracked in the public deployment repository."
+            exit 1
+          fi
+
       - name: Inject internal paper engine and re-encrypt runtime
         env:
           BOT_BUNDLE_PASSPHRASE: ${{ secrets.BOT_BUNDLE_PASSPHRASE }}
@@ -63,9 +85,13 @@ jobs:
           python scripts/rebuild_paper_runtime.py \
             --input private_bundle/bot_payload.bin \
             --checksum-file private_bundle/PAYLOAD_SHA256.txt \
-            --runtime-output "$RUNNER_TEMP/paper-runtime"
+            --runtime-output "$RUNNER_TEMP/paper-runtime" \
+            --paper-source "$RUNNER_TEMP/protected_source/paper_runner.py" \
+            --paper-tests-source "$RUNNER_TEMP/protected_source/test_paper_runner.py"
 
       - name: Run three independent static safety scans
+        env:
+          PAPER_RUNNER_SOURCE: ${{ runner.temp }}/protected_source/paper_runner.py
         run: |
           python scripts/test_paper_safety.py
           python scripts/test_workflow_safety.py
@@ -97,7 +123,7 @@ jobs:
 
           git fetch origin main
           if ! git diff --quiet "$GITHUB_SHA" origin/main -- \
-              scripts/paper_runner.py scripts/test_paper_runner.py scripts/paper_control_plane.py scripts/test_paper_control_plane.py scripts/rebuild_paper_runtime.py; then
+              scripts/secure_source/paper_runner.py.enc scripts/secure_source/test_paper_runner.py.enc scripts/decrypt_protected_source.py scripts/paper_control_plane.py scripts/test_paper_control_plane.py scripts/rebuild_paper_runtime.py; then
             echo "::error::Paper runtime sources changed while this validation was running. The stale encrypted build was not published."
             exit 1
           fi
