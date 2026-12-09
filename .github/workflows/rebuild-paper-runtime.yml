@@ -1,5 +1,7 @@
 name: Build and verify encrypted paper runtime
 
+# Proprietary paper sources are decrypted only under RUNNER_TEMP and injected into bot_payload.bin.
+
 on:
   push:
     branches: [main]
