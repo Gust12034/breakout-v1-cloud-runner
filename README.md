@@ -14,6 +14,7 @@ Read DEPLOYMENT_FA.md for the short setup guide.
 - Commission and slippage are model assumptions. They are not exchange fills or guarantees of real execution.
 - The restored global Calm Market gate permits new entries only when completed BTC daily ADX is below 25 and the absolute 30-day return is at most 10%. Missing, stale or incomplete BTC daily data blocks new entries, while existing positions continue to be managed.
 - Paper balance, realized/unrealized PnL, fees, open positions and closed trades are persisted through Apps Script in Google Sheets.
+- Report delivery uses per-request idempotency IDs and bounded retries; completed retries are deduplicated, the final `run_end` event is enforced, and startup persistence does not wait on Telegram.
 - The scheduler dispatches one Bot run per 4H slot. It does not run a 5-minute market-price or position-polling loop.
 
 No Bitget API key, Demo credential or live-exchange credential is required by the Bot or the optional paper Position Monitor. TRADING_ENABLED and LIVE_TRADING are not part of the active paper execution path.
