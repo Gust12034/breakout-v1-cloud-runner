@@ -6,6 +6,7 @@ import argparse
 import math
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,20 @@ def finite(value: Any) -> bool:
         return math.isfinite(float(value))
     except (TypeError, ValueError):
         return False
+
+
+def parse_utc_timestamp(value: Any) -> datetime:
+    text = str(value or "").strip()
+    for pattern in (
+        "%Y-%m-%d %H:%M:%S UTC",
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%Y-%m-%dT%H:%M:%S.%fZ",
+    ):
+        try:
+            return datetime.strptime(text, pattern).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    raise ValueError("unsupported UTC timestamp format")
 
 
 def main() -> int:
@@ -90,6 +105,16 @@ def main() -> int:
             issues.append("new_entries_allowed is true while Calm Market gate is blocking")
     if not finished:
         issues.append("run_finished_at is missing")
+    else:
+        try:
+            finished_at = parse_utc_timestamp(finished)
+            report_age = datetime.now(timezone.utc) - finished_at
+            if report_age < timedelta(minutes=-2):
+                issues.append("persisted snapshot finish time is unexpectedly in the future")
+            elif report_age > timedelta(minutes=20):
+                issues.append("persisted snapshot is stale; this workflow did not persist a fresh run report")
+        except ValueError:
+            issues.append("run_finished_at has an unsupported timestamp format")
     if status != "success":
         issues.append("paper runner did not report success")
 
