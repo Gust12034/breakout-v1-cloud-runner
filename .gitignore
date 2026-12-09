@@ -6,3 +6,8 @@ BOT_BUNDLE_PASSPHRASE.txt
 *.key
 *.pem
 __pycache__/
+
+# Proprietary Paper engine source is stored only as AES-GCM ciphertext.
+/scripts/paper_runner.py
+/scripts/test_paper_runner.py
+/runtime-decrypted/
