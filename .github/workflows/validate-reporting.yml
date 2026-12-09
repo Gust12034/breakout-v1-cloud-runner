@@ -34,7 +34,7 @@ jobs:
 
       - name: Compile Python diagnostics and report verifier
         run: |
-          python -m py_compile scripts/rebuild_encrypted_runtime.py scripts/sanitize_runner_log.py scripts/verify_report.py scripts/test_workflow_safety.py scripts/test_log_sanitizer.py
+          python -m py_compile scripts/decrypt_bundle.py scripts/decrypt_protected_source.py scripts/encrypt_protected_sources_once.py scripts/paper_control_plane.py scripts/rebuild_paper_runtime.py scripts/sanitize_runner_log.py scripts/verify_report.py scripts/test_paper_control_plane.py scripts/test_workflow_safety.py scripts/test_log_sanitizer.py
           python scripts/test_log_sanitizer.py
 
       - name: Verify order-entry locks and data-source consistency
