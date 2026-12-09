@@ -1,0 +1,53 @@
+name: Encrypt proprietary paper source once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/encrypt-protected-sources.yml"
+      - "scripts/encrypt_protected_sources_once.py"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: breakout-v1d-protect-paper-source
+  cancel-in-progress: false
+
+jobs:
+  encrypt:
+    name: Encrypt and remove plaintext paper sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout deployment repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install AES-GCM dependency
+        run: python -m pip install --disable-pip-version-check "cryptography>=42,<50"
+
+      - name: Encrypt protected source files and verify byte-identical recovery
+        env:
+          BOT_BUNDLE_PASSPHRASE: ${{ secrets.BOT_BUNDLE_PASSPHRASE }}
+        run: python scripts/encrypt_protected_sources_once.py
+
+      - name: Commit ciphertext only; no plaintext source is uploaded
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s scripts/secure_source/paper_runner.py.enc
+          test -s scripts/secure_source/test_paper_runner.py.enc
+          test ! -e scripts/paper_runner.py
+          test ! -e scripts/test_paper_runner.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A scripts/paper_runner.py scripts/test_paper_runner.py scripts/secure_source
+          git commit -m "Encrypt proprietary paper engine source"
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
