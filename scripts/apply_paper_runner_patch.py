@@ -165,6 +165,219 @@ def patch_engine(source: str) -> str:
 """,
         "Entry path counters and recorder",
     )
+    entry_gate_patches = [
+        (
+            """                if symbol in ledger["positions"]:
+                    continue
+""",
+            """                if symbol in ledger["positions"]:
+                    record_entry_decision(symbol, None, None, "existing_position")
+                    continue
+""",
+            "Existing-position gate",
+        ),
+        (
+            """                if not candles:
+                    continue
+""",
+            """                if not candles:
+                    record_entry_decision(symbol, None, None, "missing_candles")
+                    continue
+""",
+            "Missing-candle gate",
+        ),
+        (
+            """                if not may_reenter_after_exit(closed_bar, latest_bar.start_ms):
+                    blocked_count += 1
+""",
+            """                if not may_reenter_after_exit(closed_bar, latest_bar.start_ms):
+                    blocked_count += 1
+                    record_entry_decision(symbol, None, latest_bar.start_ms, "older_exit_suppression",
+                                           {"exit_bar_start_ms": closed_bar})
+""",
+            "Older-exit gate",
+        ),
+        (
+            """                if latest_bar.start_ms <= last_processed:
+                    continue
+""",
+            """                if latest_bar.start_ms <= last_processed:
+                    scan_side = rows_by_symbol.get(symbol, {}).get("side")
+                    if scan_side:
+                        record_entry_decision(symbol, scan_side, latest_bar.start_ms, "already_processed_bar",
+                                               {"last_processed_bar_ms": last_processed})
+                    else:
+                        entry_path_counts["already_processed_bar"] += 1
+                    continue
+""",
+            "Already-processed gate",
+        ),
+        (
+            """                if not signal.get("ready"):
+                    sym_state["last_processed_bar_ms"] = latest_bar.start_ms
+                    continue
+""",
+            """                if not signal.get("ready"):
+                    entry_path_counts["signal_not_ready"] += 1
+                    sym_state["last_processed_bar_ms"] = latest_bar.start_ms
+                    continue
+""",
+            "Signal-ready gate",
+        ),
+        (
+            """                if not side:
+                    sym_state["last_processed_bar_ms"] = latest_bar.start_ms
+""",
+            """                if not side:
+                    entry_path_counts["no_signal"] += 1
+                    sym_state["last_processed_bar_ms"] = latest_bar.start_ms
+""",
+            "No-signal gate",
+        ),
+        (
+            """                if calm_filter.get("allowed") is not True:
+                    blocked_count += 1
+                    calm_blocked_signals += 1
+""",
+            """                if calm_filter.get("allowed") is not True:
+                    blocked_count += 1
+                    calm_blocked_signals += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "calm_market_block",
+                                           {"calm_reason": calm_filter.get("reason")})
+""",
+            "Calm block gate",
+        ),
+        (
+            """                if paused or not paper_enabled:
+                    blocked_count += 1
+""",
+            """                if paused or not paper_enabled:
+                    blocked_count += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "paused_or_paper_disabled",
+                                           {"paused": paused, "paper_trading_enabled": paper_enabled})
+""",
+            "Paused/Paper gate",
+        ),
+        (
+            """                if age < 0:
+                    continue
+""",
+            """                if age < 0:
+                    entry_path_counts["signal_not_yet_closed"] += 1
+                    continue
+""",
+            "Signal-close timing gate",
+        ),
+        (
+            """                if age > MAX_ENTRY_DELAY_MS:
+                    blocked_count += 1
+""",
+            """                if age > MAX_ENTRY_DELAY_MS:
+                    blocked_count += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "stale_signal",
+                                           {"age_ms": age, "max_entry_delay_ms": MAX_ENTRY_DELAY_MS})
+""",
+            "Stale-signal gate",
+        ),
+        (
+            """                if not next_rows:
+                    # Do not consume the signal if the next candle has not appeared yet.
+                    continue
+""",
+            """                if not next_rows:
+                    # Do not consume the signal if the next candle has not appeared yet.
+                    entry_path_counts["next_candle_missing"] += 1
+                    continue
+""",
+            "Next-candle gate",
+        ),
+        (
+            """                if int(next_row["start_ms"]) != latest_bar.start_ms + FOUR_HOURS_MS:
+                    blocked_count += 1
+""",
+            """                if int(next_row["start_ms"]) != latest_bar.start_ms + FOUR_HOURS_MS:
+                    blocked_count += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "candle_gap",
+                                           {"next_bar_start_ms": int(next_row["start_ms"])})
+""",
+            "Candle-gap gate",
+        ),
+        (
+            """                if (side == "Buy" and (fill <= stop or (cfg.exit_mode == "Fixed RR" and fill >= target))) or (
+                    side == "Sell" and (fill >= stop or (cfg.exit_mode == "Fixed RR" and fill <= target))
+                ):
+                    blocked_count += 1
+""",
+            """                if (side == "Buy" and (fill <= stop or (cfg.exit_mode == "Fixed RR" and fill >= target))) or (
+                    side == "Sell" and (fill >= stop or (cfg.exit_mode == "Fixed RR" and fill <= target))
+                ):
+                    blocked_count += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "gap_invalidated",
+                                           {"signal_close": signal["close"], "next_open": raw_open,
+                                            "simulated_fill": fill, "stop": stop})
+""",
+            "Entry-gap gate",
+        ),
+        (
+            """                if qty <= 0:
+                    blocked_count += 1
+""",
+            """                if qty <= 0:
+                    blocked_count += 1
+                    record_entry_decision(symbol, side, latest_bar.start_ms, "minimum_qty", sizing)
+""",
+            "Minimum-quantity gate",
+        ),
+        (
+            """                entries_this_run += 1
+                latest_prices[symbol] = raw_open
+""",
+            """                entries_this_run += 1
+                record_entry_decision(symbol, side, latest_bar.start_ms, "opened",
+                                       {"fill_bar_start_ms": int(next_row["start_ms"]),
+                                        "entry_price": fill, "qty": qty, "notional": qty * fill})
+                latest_prices[symbol] = raw_open
+""",
+            "Opened entry",
+        ),
+        (
+            """                if entries_this_run >= int(settings["max_new_entries_per_run"]):
+                    break
+""",
+            """                if entries_this_run >= int(settings["max_new_entries_per_run"]):
+                    entry_limit_reached = True
+                    break
+""",
+            "Per-run entry cap",
+        ),
+        (
+            """        account = paper_account_snapshot(ledger, latest_prices, float(COMMISSION_PCT_PER_SIDE))
+        diagnostics = {
+""",
+            """        if not monitor_only and int(settings["max_new_entries_per_run"]) == 0:
+            entry_path_counts["max_new_entries_per_run_zero"] = len(signals)
+        account = paper_account_snapshot(ledger, latest_prices, float(COMMISSION_PCT_PER_SIDE))
+        diagnostics = {
+""",
+            "Zero per-run entry cap",
+        ),
+        (
+            """            "open_positions": len(ledger["positions"]),
+        }
+""",
+            """            "open_positions": len(ledger["positions"]),
+            "entry_path_counts": entry_path_counts,
+            "entry_decisions": entry_decisions,
+            "max_new_entries_per_run": int(settings["max_new_entries_per_run"]),
+            "entry_limit_reached": entry_limit_reached,
+        }
+""",
+            "Persist entry-path diagnostics",
+        ),
+    ]
+    for old_block, new_block, label in entry_gate_patches:
+        source = replace_once(source, old_block, new_block, label)
+
     if 'read_bool_env("CALM_MARKET_FILTER_ENABLED", False)' not in source:
         raise RuntimeError("Pine-parity Calm default not applied")
     if "elif not monitor_only and signals:" not in source:
