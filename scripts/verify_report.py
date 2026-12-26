@@ -55,6 +55,42 @@ def report_freshness_issue(value: Any, now: datetime | None = None) -> str | Non
     return None
 
 
+def market_signal_rejection_counts(market: dict[str, Any]) -> dict[str, int]:
+    """Count independent reasons latest completed-bar signal conditions failed."""
+    counts = {
+        "analysis_error": 0,
+        "signal_not_ready": 0,
+        "volume_filter_failed": 0,
+        "stop_distance_filter_failed": 0,
+        "daily_adx_filter_failed": 0,
+        "symbol_not_flat": 0,
+        "no_donchian_breakout": 0,
+    }
+    for row in market.get("results") or []:
+        if not isinstance(row, dict) or row.get("analysis_status") != "ready":
+            counts["analysis_error"] += 1
+            continue
+        signal = row.get("signal")
+        if not isinstance(signal, dict) or signal.get("ready") is not True:
+            counts["signal_not_ready"] += 1
+            continue
+        if signal.get("volume_ok") is False:
+            counts["volume_filter_failed"] += 1
+        if signal.get("risk_ok") is False:
+            counts["stop_distance_filter_failed"] += 1
+        if signal.get("adx_ok") is False:
+            counts["daily_adx_filter_failed"] += 1
+        if signal.get("flat") is False:
+            counts["symbol_not_flat"] += 1
+        close = signal.get("close")
+        upper = signal.get("upper_channel")
+        lower = signal.get("lower_channel")
+        if finite(close) and finite(upper) and finite(lower):
+            if not (float(close) > float(upper) or float(close) < float(lower)):
+                counts["no_donchian_breakout"] += 1
+    return counts
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-root", required=True)
@@ -108,6 +144,14 @@ def main() -> int:
     if not isinstance(calm_filter, dict):
         issues.append("calm_market_filter diagnostics are missing")
     else:
+        print(
+            "[CALM] enabled=" + str(calm_filter.get("enabled")).lower() +
+            "; ready=" + str(calm_filter.get("ready")).lower() +
+            "; allowed=" + str(calm_filter.get("allowed")).lower() +
+            "; reason=" + str(calm_filter.get("reason") or "missing") +
+            "; btc_adx=" + str(calm_filter.get("btc_daily_adx", "n/a")) +
+            "; btc_30d_abs_return_pct=" + str(calm_filter.get("btc_abs_30d_return_pct", "n/a"))
+        )
         calm_enabled = calm_filter.get("enabled")
         calm_ready = calm_filter.get("ready")
         calm_allowed = calm_filter.get("allowed")
@@ -160,6 +204,15 @@ def main() -> int:
     if not isinstance(diagnostics, dict):
         issues.append("entry_diagnostics is missing")
     else:
+        print(
+            "[ENTRY] raw_signals=" + str(diagnostics.get("raw_signal_count", "n/a")) +
+            "; eligible=" + str(diagnostics.get("paper_eligible_signal_count", "n/a")) +
+            "; blocked=" + str(diagnostics.get("blocked_signals_count", "n/a")) +
+            "; calm_blocked=" + str(diagnostics.get("calm_market_blocked_signals_count", "n/a")) +
+            "; opened=" + str(diagnostics.get("new_entries_this_run", "n/a")) +
+            "; new_entries_allowed=" + str(snapshot.get("new_entries_allowed")).lower() +
+            "; paused=" + str(snapshot.get("paused")).lower()
+        )
         for key in ("raw_signal_count", "paper_eligible_signal_count", "blocked_signals_count", "new_entries_this_run"):
             if as_int(diagnostics.get(key)) < 0:
                 issues.append("entry_diagnostics " + key + " is missing or invalid")
@@ -199,6 +252,17 @@ def main() -> int:
                 f"[MARKET] requested={requested}; analyzed={analyzed}; errors={errors}; "
                 f"complete={str(market.get('complete')).lower()}; signals={len(market.get('signals') or [])}"
             )
+            rejection_counts = market_signal_rejection_counts(market)
+            print("[SIGNAL CONDITIONS] " + "; ".join(f"{key}={value}" for key, value in rejection_counts.items()))
+            raw_signal_rows = market.get("signals") or []
+            if raw_signal_rows:
+                examples = [
+                    str(row.get("symbol")) + ":" + str(row.get("side") or (row.get("signal") or {}).get("signal"))
+                    for row in raw_signal_rows[:12] if isinstance(row, dict)
+                ]
+                print("[RAW SIGNALS] " + ", ".join(examples))
+            if isinstance(diagnostics, dict) and as_int(diagnostics.get("raw_signal_count")) != len(raw_signal_rows):
+                issues.append("entry_diagnostics raw_signal_count differs from market_scan.signals")
             if min(requested, analyzed, errors) < 0 or analyzed > requested:
                 issues.append("market_scan counters are invalid")
             if snapshot.get("analysis_performed") is not True:

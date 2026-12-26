@@ -83,12 +83,21 @@ function breakoutCloudSchedulerTick() {
 
     const now = new Date();
     const blockHour = Math.floor(now.getUTCHours() / 4) * 4;
+    const slotStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), blockHour, 0, 0);
     const minuteIntoFourHourBlock = (now.getUTCHours() % 4) * 60 + now.getUTCMinutes();
-    const slotKey = Utilities.formatDate(
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), blockHour, 0, 0)),
-      'UTC', 'yyyy-MM-dd\'T\'HH:00\'Z\''
-    );
+    const slotKey = Utilities.formatDate(new Date(slotStartMs), 'UTC', 'yyyy-MM-dd\'T\'HH:00\'Z\'');
     const lastAnalysisSlot = props.getProperty('B1D_LAST_ANALYSIS_SLOT_UTC') || '';
+    const alreadyDispatchedThisSlot = (runs.workflow_runs || []).some(function(run) {
+      const path = String(run.path || '');
+      const createdAt = Date.parse(String(run.created_at || ''));
+      return path.indexOf(cfg.botWorkflow) >= 0 && isFinite(createdAt) && createdAt >= slotStartMs;
+    });
+    if (alreadyDispatchedThisSlot) {
+      props.setProperty('B1D_LAST_ANALYSIS_SLOT_UTC', slotKey);
+      props.setProperty('B1D_LAST_SCHEDULER_RESULT', 'already_dispatched_this_slot ' + new Date().toISOString());
+      console.log('No dispatch: a Bot workflow run already exists in this UTC 4H slot.');
+      return;
+    }
     // The Python runner rejects entries older than 90 minutes after the 4H candle closes.
     // Dispatch with a small reserve for GitHub queue/startup time.
     const analysisDue = minuteIntoFourHourBlock <= 85 && lastAnalysisSlot !== slotKey;

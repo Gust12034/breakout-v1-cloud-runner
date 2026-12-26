@@ -480,7 +480,7 @@ function handleReportCore_(body, requestId) {
   let notificationErrorType = '';
   // Startup acknowledgements are persisted but do not make a Telegram network
   // call. The completed report contains the lifecycle events and sends one summary.
-  const notificationMessage = snapshot.run_finished_at ? buildReportNotification_(events) : '';
+  const notificationMessage = snapshot.run_finished_at ? buildReportNotification_(events, snapshot) : '';
   if (notificationMessage) {
     notificationsAttempted = 1;
     try {
@@ -654,7 +654,14 @@ function notificationGroupForEvent_(kind) {
   return '';
 }
 
-function buildReportNotification_(events) {
+function buildReportNotification_(events, snapshot) {
+  snapshot = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  const diagnostics = snapshot.entry_diagnostics && typeof snapshot.entry_diagnostics === 'object'
+    ? snapshot.entry_diagnostics : {};
+  const marketScan = snapshot.market_scan && typeof snapshot.market_scan === 'object'
+    ? snapshot.market_scan : {};
+  const calmFilter = snapshot.calm_market_filter && typeof snapshot.calm_market_filter === 'object'
+    ? snapshot.calm_market_filter : {};
   const priority = {
     fatal_error: 0,
     entry_execution_uncertain: 0,
@@ -700,6 +707,9 @@ function buildReportNotification_(events) {
     .filter(item => {
       const kind = String(item.evt.kind || '');
       const group = notificationGroupForEvent_(kind);
+      if (kind === 'calm_market_filter_blocked' &&
+          Object.prototype.hasOwnProperty.call(diagnostics, 'calm_market_blocked_signals_count') &&
+          Number(diagnostics.calm_market_blocked_signals_count) === 0) return false;
       return Object.prototype.hasOwnProperty.call(priority, kind) &&
         group && preferences[group] === true;
     })
@@ -720,6 +730,49 @@ function buildReportNotification_(events) {
     const message = String(evt.message || evt.kind || 'event').trim().slice(0, 520);
     lines.push('\n' + message);
   });
+
+  // Include the machine-readable entry decision so a blocked gate is never
+  // mistaken for a rejected signal when Pine produced no candidate at all.
+  const hasEntryDiagnostics = diagnostics.raw_signal_count !== undefined ||
+    marketScan.analyzed_count !== undefined || calmFilter.enabled !== undefined;
+  if (hasEntryDiagnostics) {
+    const rawSignals = Number(diagnostics.raw_signal_count || 0);
+    const eligible = Number(diagnostics.paper_eligible_signal_count || 0);
+    const blocked = Number(diagnostics.blocked_signals_count || 0);
+    const calmBlocked = Number(diagnostics.calm_market_blocked_signals_count || 0);
+    const newEntries = Number(diagnostics.new_entries_this_run !== undefined
+      ? diagnostics.new_entries_this_run : snapshot.new_entries_this_run || 0);
+    const calmStatus = calmFilter.enabled === false
+      ? 'خاموش (هم‌راستا با شروط Pine)'
+      : calmFilter.ready === false
+        ? 'داده ناکافی/نامعتبر؛ Fail-Closed'
+        : calmFilter.allowed === true
+          ? 'مجاز'
+          : 'مسدود';
+    lines.push('\n🔎 تشخیص ورود');
+    if (marketScan.requested_count !== undefined) {
+      lines.push('اسکن: ' + String(marketScan.analyzed_count || 0) + '/' + String(marketScan.requested_count) +
+        ' | خطای داده: ' + String(marketScan.error_count || 0));
+    }
+    lines.push('سیگنال خام مطابق Pine: ' + rawSignals +
+      ' | کاندید ورود: ' + eligible + ' | رد/مسدودشده: ' + blocked +
+      ' | مسدودشده توسط Calm: ' + calmBlocked);
+    lines.push('فیلتر Calm Market: ' + calmStatus +
+      (calmFilter.reason ? ' (' + String(calmFilter.reason) + ')' : ''));
+    lines.push('اجازه ورود جدید: ' + (snapshot.new_entries_allowed === true ? 'بله' : 'خیر') +
+      ' | Paper فعال: ' + (snapshot.paper_trading_enabled === true ? 'بله' : 'خیر') +
+      ' | Pause: ' + (snapshot.paused === true ? 'بله' : 'خیر'));
+    lines.push('ورودی بازشده در این اجرا: ' + newEntries);
+    if (rawSignals === 0) {
+      lines.push('در این اجرا هیچ سیگنال خامی مطابق شروط ورود Pine تولید نشد؛ بنابراین فیلتر Calm سیگنالی را مسدود نکرد.');
+    } else if (calmBlocked > 0) {
+      lines.push('تعداد ' + calmBlocked + ' سیگنال واقعی به‌دلیل فیلتر Calm Market مسدود شد.');
+    } else if (newEntries === 0 && snapshot.paused === true) {
+      lines.push('ورودها به‌دلیل وضعیت Pause متوقف بودند.');
+    } else if (newEntries === 0 && snapshot.paper_trading_enabled !== true) {
+      lines.push('Paper Trading غیرفعال بود؛ سیگنال‌ها اجرا نشدند.');
+    }
+  }
   const hasRunStart = indexed.some(item => String(item.evt.kind || '') === 'run_start');
   if (!runEnd && !hasRunStart && preferences.lifecycle) {
     lines.push('\n⚠️ رویداد run_end در این گزارش وجود ندارد؛ وضعیت نهایی اجرا تأیید نشده است.');

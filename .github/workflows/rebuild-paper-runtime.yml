@@ -106,6 +106,7 @@ jobs:
       - name: Validate Apps Script reporting code
         run: |
           node --check < google-apps-script/Code.gs
+          node --check < google-apps-script/CloudScheduler.gs
           node scripts/test_apps_script.js
 
       - name: Install runtime dependencies

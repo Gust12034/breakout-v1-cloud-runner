@@ -29,7 +29,9 @@ if "calm_filter.get(\"allowed\") is not true" not in PAPER:
 if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not true'):
     raise SystemExit("[FAIL] Calm Market gate is applied before existing-position management.")
 print("[PASS] Paper engine has no exchange execution client or order API.")
-print("[PASS] BTC Calm Market filter is enabled by default, fail-closed, and entry-only.")
+if "CALM_MARKET_FILTER_ENABLED: 'false'" not in BOT:
+    raise SystemExit("[FAIL] Active Bot must bypass the non-Pine Calm Market gate for Pine signal parity.")
+print("[PASS] Optional BTC Calm Market gate remains fail-closed; active Bot bypasses this non-Pine gate.")
 
 for label, workflow in (("Bot", BOT), ("Position Monitor", MONITOR)):
     for secret in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET", "BITGET_DEMO_API_PASSPHRASE"):
