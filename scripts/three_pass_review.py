@@ -147,7 +147,9 @@ def run(root: Path) -> None:
                  "test_ledger_does_not_adopt_legacy_exchange_positions",
                  "test_same_latest_bar_exit_allows_pine_reentry",
                  "test_older_catchup_exit_does_not_invent_reentry",
-                 "test_position_manager_returns_exit_candle_for_same_bar_reentry"):
+                 "test_position_manager_returns_exit_candle_for_same_bar_reentry",
+                 "test_max_open_positions_exhausts_capacity_separately_from_min_qty",
+                 "test_minimum_notional_rejection_keeps_positive_budgets"):
         require(case in tests, "Pass 3: regression coverage includes " + case + ".")
 
 
