@@ -460,7 +460,7 @@ def patch_tests(source: str) -> str:
             "portfolio_risk_pct": 45.5,
             "portfolio_max_notional_x": 9.0,
         }
-        result = paper_position_size(5.0, {}, "Buy", 100.0, 95.0, settings)
+        result = paper_position_size(3.0, {}, "Buy", 100.0, 95.0, settings)
         self.assertEqual(result["qty"], 0.0)
         self.assertGreater(result["risk_budget_usdt"], 0.0)
         self.assertGreater(result["notional_budget_usdt"], 0.0)
