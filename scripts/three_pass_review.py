@@ -81,11 +81,20 @@ def run(root: Path) -> None:
     for name in required_strategy_calls:
         require(name in paper_text, "Pass 2: paper engine retains strategy primitive " + name + ".")
     require("def evaluate_calm_market_filter(" in paper_text,
-            "Pass 2: global BTC Calm Market filter is present as a separate pre-entry gate.")
+            "Pass 2: optional BTC Calm Market helper remains available but is not part of Pine's default rules.")
+    require('read_bool_env("CALM_MARKET_FILTER_ENABLED", False)' in paper_text,
+            "Pass 2: protected engine defaults the non-Pine global Calm Market gate to OFF.")
     require('if calm_filter.get("allowed") is not True' in paper_text,
-            "Pass 2: Calm Market filter fails closed when BTC daily data/conditions do not pass.")
-    require(paper_text.index("# Manage existing paper positions first") < paper_text.index('if calm_filter.get("allowed") is not True'),
-            "Pass 2: Calm Market filter never prevents management of existing positions.")
+            "Pass 2: optional Calm Market gate fails closed only when explicitly enabled.")
+    manage_loop = paper_text.index('for symbol in list(ledger["positions"].keys())')
+    entry_loop = paper_text.index("for coin in entry_coins")
+    calm_entry_gate = paper_text.index('if calm_filter.get("allowed") is not True')
+    require(manage_loop < entry_loop < calm_entry_gate,
+            "Pass 2: existing positions are managed before optional entry-only gates are evaluated.")
+    require("def may_reenter_after_exit(" in paper_text
+            and 'return int(exit_data["bar_start_ms"])' in paper_text
+            and "if not may_reenter_after_exit(closed_bar, latest_bar.start_ms):" in paper_text,
+            "Pass 2: same-latest-bar exits permit a Pine reversal; older catch-up exits do not cause retroactive entries.")
     require("start + interval_ms > current_ms" in paper_text,
             "Pass 2: unfinished 4H/daily candles are excluded from strategy evaluation.")
     require("next_row[\"open\"]" in paper_text or "next_row['open']" in paper_text,
@@ -130,7 +139,10 @@ def run(root: Path) -> None:
                  "test_stop_wins_when_stop_and_target_both_hit_in_same_candle",
                  "test_gap_through_long_stop_fills_at_candle_open_not_stop",
                  "test_position_sizing_obeys_shared_risk_and_notional_budgets",
-                 "test_ledger_does_not_adopt_legacy_exchange_positions"):
+                 "test_ledger_does_not_adopt_legacy_exchange_positions",
+                 "test_same_latest_bar_exit_allows_pine_reentry",
+                 "test_older_catchup_exit_does_not_invent_reentry",
+                 "test_position_manager_returns_exit_candle_for_same_bar_reentry"):
         require(case in tests, "Pass 3: regression coverage includes " + case + ".")
 
 
