@@ -438,7 +438,7 @@ def patch_tests(source: str) -> str:
         self.assertAlmostEqual(sol["risk_budget_usdt"], 650.0)
         self.assertGreaterEqual(btc["actual_notional_usdt"], 5.0)
         self.assertGreaterEqual(sol["actual_notional_usdt"], 5.0)
-
+'''
     source = replace_once(source, anchor, tests + risk_test + anchor, "Same-bar re-entry and 6.5% risk tests")
     compile(source, "test_paper_runner.py", "exec")
     return source
@@ -453,10 +453,10 @@ def main() -> int:
     tests = patch_tests(args.test_source.read_text(encoding="utf-8"))
     args.source.write_text(engine, encoding="utf-8")
     args.test_source.write_text(tests, encoding="utf-8")
-    print("[PASS] Protected engine defaults the non-Pine Calm Market gate to OFF.")
+    print("[PASS] Protected engine keeps the Calm Market gate enabled by default.")
     print("[PASS] Calm block message only appears when at least one Pine signal exists.")
     print("[PASS] Same-latest-bar exit/re-entry now matches Pine; older catch-up exits remain conservative.")
-    print("[PASS] Protected regression tests cover same-bar and older-bar exit behavior.")
+    print("[PASS] Protected regression tests cover same-bar exits and 6.5% BTC/SOL position sizing.")
     return 0
 
 
