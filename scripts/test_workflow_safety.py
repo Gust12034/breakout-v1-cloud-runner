@@ -34,7 +34,7 @@ for name, source in (("Bot", BOT), ("Position Monitor", MONITOR)):
 
 require("schedule:" in BOT and "cron: '20 0,4,8,12,16,20 * * *'" in BOT,
         "Bot has a 4H GitHub schedule fallback")
-require("actions: read" in BOT and "Guard scheduled fallback against duplicate 4H-slot dispatch" in BOT,
+require("actions: read" in BOT and "Guard every Bot run against duplicate 4H-slot dispatch" in BOT,
         "scheduled fallback reads Actions history and avoids same-slot duplicate runs")
 require("RISK_PER_POSITION_PCT: '1.0'" in BOT,
         "Bot matches the Pine default 1% per-trade risk")

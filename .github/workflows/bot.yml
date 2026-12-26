@@ -146,9 +146,8 @@ jobs:
               print("[FAIL] " + reason)
               sys.exit(1)
           PY
-      - name: Guard scheduled fallback against duplicate 4H-slot dispatch
+      - name: Guard every Bot run against duplicate 4H-slot dispatch
         id: scheduled_guard
-        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
