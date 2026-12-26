@@ -144,6 +144,8 @@ def patch_engine(source: str) -> str:
             "paused_or_paper_disabled": 0, "signal_not_yet_closed": 0,
             "stale_signal": 0, "next_candle_missing": 0, "candle_gap": 0,
             "gap_invalidated": 0, "minimum_qty": 0, "opened": 0,
+            "max_open_positions_reached": 0, "portfolio_risk_budget_exhausted": 0,
+            "portfolio_notional_budget_exhausted": 0, "below_minimum_notional": 0,
             "max_new_entries_per_run_zero": 0,
         }
         entry_decisions: list[dict[str, Any]] = []
@@ -324,7 +326,17 @@ def patch_engine(source: str) -> str:
 """,
             """                if qty <= 0:
                     blocked_count += 1
-                    record_entry_decision(symbol, side, latest_bar.start_ms, "minimum_qty", sizing)
+                    if len(ledger["positions"]) >= int(settings["max_open_positions"]):
+                        size_reason = "max_open_positions_reached"
+                    elif float(sizing.get("risk_budget_usdt") or 0.0) <= 0:
+                        size_reason = "portfolio_risk_budget_exhausted"
+                    elif float(sizing.get("notional_budget_usdt") or 0.0) <= 0:
+                        size_reason = "portfolio_notional_budget_exhausted"
+                    elif float(sizing.get("actual_notional_usdt") or 0.0) < 5.0:
+                        size_reason = "below_minimum_notional"
+                    else:
+                        size_reason = "minimum_qty"
+                    record_entry_decision(symbol, side, latest_bar.start_ms, size_reason, sizing)
 """,
             "Minimum-quantity gate",
         ),
