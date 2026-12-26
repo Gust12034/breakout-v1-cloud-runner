@@ -27,9 +27,8 @@ jobs:
       PAPER_TRADING_ENABLED: ${{ vars.PAPER_TRADING_ENABLED || 'true' }}
       PAPER_INITIAL_CAPITAL: ${{ vars.PAPER_INITIAL_CAPITAL || '10000' }}
       PAPER_SLIPPAGE_BPS: ${{ vars.PAPER_SLIPPAGE_BPS || '10' }}
-      # The original Pine strategy has no global BTC Calm Market gate.
-      # Disable this extra gate in the active Bot to preserve Pine signal parity.
-      CALM_MARKET_FILTER_ENABLED: 'false'
+      # User-requested optional BTC Calm Market gate remains enabled.
+      CALM_MARKET_FILTER_ENABLED: 'true'
       CALM_MARKET_ADX_MAX: ${{ vars.CALM_MARKET_ADX_MAX || '25.0' }}
       CALM_MARKET_MAX_ABS_30D_RETURN_PCT: ${{ vars.CALM_MARKET_MAX_ABS_30D_RETURN_PCT || '10.0' }}
       GOOGLE_APPS_SCRIPT_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_URL }}
@@ -215,8 +214,8 @@ jobs:
         env:
           MAX_NEW_ENTRIES_PER_RUN: ${{ vars.MAX_NEW_ENTRIES_PER_RUN || '4' }}
           PORTFOLIO_MAX_NOTIONAL_X: ${{ vars.PORTFOLIO_MAX_NOTIONAL_X || '9.0' }}
-          # Match the Pine strategy's default 1.0% risk per trade.
-          RISK_PER_POSITION_PCT: '1.0'
+          # Explicit user setting: 6.5% stop-risk budget per position.
+          RISK_PER_POSITION_PCT: '6.5'
         run: |
           set +e
           RAW_LOG="$GITHUB_WORKSPACE/breakout_runner.raw.log"
