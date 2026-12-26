@@ -378,8 +378,10 @@ def patch_engine(source: str) -> str:
     for old_block, new_block, label in entry_gate_patches:
         source = replace_once(source, old_block, new_block, label)
 
-    if 'read_bool_env("CALM_MARKET_FILTER_ENABLED", False)' not in source:
-        raise RuntimeError("Pine-parity Calm default not applied")
+    if 'read_bool_env("CALM_MARKET_FILTER_ENABLED", True)' not in source:
+        raise RuntimeError("Calm Market must remain enabled by default")
+    if '"entry_path_counts"' not in source or "def record_entry_decision(" not in source:
+        raise RuntimeError("Entry-path diagnostics were not applied")
     if "elif not monitor_only and signals:" not in source:
         raise RuntimeError("Calm block notification not conditional on actual signals")
     if "def may_reenter_after_exit(" not in source:
@@ -422,7 +424,22 @@ def patch_tests(source: str) -> str:
         self.assertNotIn("BTCUSDT", ledger["positions"])
 
 '''
-    source = replace_once(source, anchor, tests + anchor, "Same-bar re-entry tests")
+    risk_test = '''    def test_requested_6_5_percent_risk_produces_btc_and_sol_sized_positions(self):
+        settings = {
+            "max_open_positions": 7,
+            "portfolio_risk_pct": 45.5,
+            "portfolio_max_notional_x": 9.0,
+        }
+        btc = paper_position_size(10_000.0, {}, "Sell", 44_134.03, 46_502.52, settings)
+        sol = paper_position_size(10_000.0, {}, "Sell", 55.89, 58.93, settings)
+        self.assertGreater(btc["qty"], 0.0)
+        self.assertGreater(sol["qty"], 0.0)
+        self.assertAlmostEqual(btc["risk_budget_usdt"], 650.0)
+        self.assertAlmostEqual(sol["risk_budget_usdt"], 650.0)
+        self.assertGreaterEqual(btc["actual_notional_usdt"], 5.0)
+        self.assertGreaterEqual(sol["actual_notional_usdt"], 5.0)
+
+    source = replace_once(source, anchor, tests + risk_test + anchor, "Same-bar re-entry and 6.5% risk tests")
     compile(source, "test_paper_runner.py", "exec")
     return source
 
