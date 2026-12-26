@@ -83,10 +83,11 @@ jobs:
             exit 1
           fi
 
-      - name: Apply Pine-parity defaults to decrypted paper engine
+      - name: Apply Pine-parity defaults and same-bar re-entry fix
         run: |
           python scripts/apply_paper_runner_patch.py \
-            --source "$RUNNER_TEMP/protected_source/paper_runner.py"
+            --source "$RUNNER_TEMP/protected_source/paper_runner.py" \
+            --test-source "$RUNNER_TEMP/protected_source/test_paper_runner.py"
 
       - name: Inject internal paper engine and re-encrypt runtime
         env:

@@ -28,6 +28,12 @@ if 'read_bool_env("calm_market_filter_enabled", false)' not in PAPER:
     raise SystemExit("[FAIL] The protected engine default does not match Pine's no-global-Calm entry rules.")
 if "elif not monitor_only and signals:" not in PAPER:
     raise SystemExit("[FAIL] Calm Market block notifications are not conditional on actual Pine signals.")
+if "def may_reenter_after_exit(" not in PAPER:
+    raise SystemExit("[FAIL] Paper engine does not expose Pine-compatible same-latest-bar re-entry.")
+if 'return int(exit_data["bar_start_ms"])' not in PAPER:
+    raise SystemExit("[FAIL] Position manager does not expose the exact exit candle.")
+if "if not may_reenter_after_exit(closed_bar, latest_bar.start_ms):" not in PAPER:
+    raise SystemExit("[FAIL] Re-entry guard is not limited to older catch-up exits.")
 if "calm_filter.get(\"allowed\") is not true" not in PAPER:
     raise SystemExit("[FAIL] Calm Market gate is not fail-closed for new entries.")
 if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not true'):
