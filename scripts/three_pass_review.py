@@ -82,10 +82,12 @@ def run(root: Path) -> None:
         require(name in paper_text, "Pass 2: paper engine retains strategy primitive " + name + ".")
     require("def evaluate_calm_market_filter(" in paper_text,
             "Pass 2: optional BTC Calm Market helper remains available but is not part of Pine's default rules.")
-    require('read_bool_env("CALM_MARKET_FILTER_ENABLED", False)' in paper_text,
-            "Pass 2: protected engine defaults the non-Pine global Calm Market gate to OFF.")
+    require('read_bool_env("CALM_MARKET_FILTER_ENABLED", True)' in paper_text,
+            "Pass 2: protected engine keeps the requested BTC Calm Market gate ON by default.")
     require('if calm_filter.get("allowed") is not True' in paper_text,
-            "Pass 2: optional Calm Market gate fails closed only when explicitly enabled.")
+            "Pass 2: Calm Market gate fails closed for new entries when conditions/data do not pass.")
+    require('"entry_path_counts"' in paper_text and "def record_entry_decision(" in paper_text,
+            "Pass 2: every important entry rejection stage is counted and recorded.")
     manage_loop = paper_text.index('for symbol in list(ledger["positions"].keys())')
     entry_loop = paper_text.index("for coin in entry_coins")
     calm_entry_gate = paper_text.index('if calm_filter.get("allowed") is not True')
@@ -95,6 +97,9 @@ def run(root: Path) -> None:
             and 'return int(exit_data["bar_start_ms"])' in paper_text
             and "if not may_reenter_after_exit(closed_bar, latest_bar.start_ms):" in paper_text,
             "Pass 2: same-latest-bar exits permit a Pine reversal; older catch-up exits do not cause retroactive entries.")
+    require('"entry_path_counts": entry_path_counts' in paper_text
+            and '"entry_decisions": entry_decisions' in paper_text,
+            "Pass 2: final snapshots expose entry-gate counters and per-signal decisions.")
     require("start + interval_ms > current_ms" in paper_text,
             "Pass 2: unfinished 4H/daily candles are excluded from strategy evaluation.")
     require("next_row[\"open\"]" in paper_text or "next_row['open']" in paper_text,

@@ -216,6 +216,33 @@ def main() -> int:
         for key in ("raw_signal_count", "paper_eligible_signal_count", "blocked_signals_count", "new_entries_this_run"):
             if as_int(diagnostics.get(key)) < 0:
                 issues.append("entry_diagnostics " + key + " is missing or invalid")
+        path_counts = diagnostics.get("entry_path_counts")
+        if not isinstance(path_counts, dict):
+            issues.append("entry_diagnostics.entry_path_counts is missing")
+        else:
+            ordered_keys = (
+                "existing_position", "missing_candles", "older_exit_suppression",
+                "already_processed_bar", "signal_not_ready", "no_signal",
+                "calm_market_block", "paused_or_paper_disabled",
+                "signal_not_yet_closed", "stale_signal", "next_candle_missing",
+                "candle_gap", "gap_invalidated", "minimum_qty", "opened",
+                "max_new_entries_per_run_zero",
+            )
+            print("[ENTRY PATH] " + "; ".join(
+                key + "=" + str(as_int(path_counts.get(key))) for key in ordered_keys
+            ) + "; max_entry_limit_reached=" + str(diagnostics.get("entry_limit_reached")).lower())
+            for key, value in path_counts.items():
+                if as_int(value) < 0:
+                    issues.append("entry_path_counts contains a negative counter: " + str(key))
+            if as_int(diagnostics.get("raw_signal_count")) > 0 and as_int(diagnostics.get("new_entries_this_run")) == 0:
+                reasons = (
+                    "already_processed_bar", "calm_market_block", "paused_or_paper_disabled",
+                    "signal_not_yet_closed", "stale_signal", "next_candle_missing",
+                    "candle_gap", "gap_invalidated", "minimum_qty", "older_exit_suppression",
+                    "existing_position",
+                )
+                if not any(as_int(path_counts.get(key)) > 0 for key in reasons):
+                    issues.append("raw signals existed but the entry path did not explain why no position opened")
         if as_int(diagnostics.get("new_entries_this_run")) != entries:
             issues.append("entry_diagnostics new-entry count differs from the final snapshot")
 

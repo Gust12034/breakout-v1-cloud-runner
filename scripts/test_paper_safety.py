@@ -24,8 +24,10 @@ for token in forbidden_paper:
         raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
 if "calm_market_filter_enabled" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
     raise SystemExit("[FAIL] Optional BTC Calm Market thresholds are missing.")
-if 'read_bool_env("calm_market_filter_enabled", false)' not in PAPER:
-    raise SystemExit("[FAIL] The protected engine default does not match Pine's no-global-Calm entry rules.")
+if 'read_bool_env("calm_market_filter_enabled", true)' not in PAPER:
+    raise SystemExit("[FAIL] The protected engine default must keep the requested Calm Market gate enabled.")
+if '"entry_path_counts"' not in PAPER or "def record_entry_decision(" not in PAPER:
+    raise SystemExit("[FAIL] Detailed entry-path diagnostics are missing from the protected engine.")
 if "elif not monitor_only and signals:" not in PAPER:
     raise SystemExit("[FAIL] Calm Market block notifications are not conditional on actual Pine signals.")
 if "def may_reenter_after_exit(" not in PAPER:
@@ -39,9 +41,11 @@ if "calm_filter.get(\"allowed\") is not true" not in PAPER:
 if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not true'):
     raise SystemExit("[FAIL] Calm Market gate is applied before existing-position management.")
 print("[PASS] Paper engine has no exchange execution client or order API.")
-if "CALM_MARKET_FILTER_ENABLED: 'false'" not in BOT:
-    raise SystemExit("[FAIL] Active Bot must bypass the non-Pine Calm Market gate for Pine signal parity.")
-print("[PASS] Optional BTC Calm Market gate remains fail-closed; active Bot bypasses this non-Pine gate.")
+if "CALM_MARKET_FILTER_ENABLED: 'true'" not in BOT:
+    raise SystemExit("[FAIL] Active Bot must keep the requested BTC Calm Market gate enabled.")
+if "RISK_PER_POSITION_PCT: '6.5'" not in BOT:
+    raise SystemExit("[FAIL] Active Bot must use the requested 6.5% per-position risk.")
+print("[PASS] BTC Calm Market gate is enabled and per-position risk is 6.5%.")
 
 for label, workflow in (("Bot", BOT), ("Position Monitor", MONITOR)):
     for secret in ("BITGET_DEMO_API_KEY", "BITGET_DEMO_API_SECRET", "BITGET_DEMO_API_PASSPHRASE"):
