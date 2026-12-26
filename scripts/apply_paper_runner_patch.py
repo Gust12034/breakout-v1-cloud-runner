@@ -132,6 +132,39 @@ def patch_engine(source: str) -> str:
         '                sym_state = ledger["symbols"].setdefault(symbol, {})\n',
         "Latest-bar re-entry condition",
     )
+    source = replace_once(
+        source,
+        """        calm_blocked_signals = 0
+""",
+        """        calm_blocked_signals = 0
+        entry_path_counts = {
+            "existing_position": 0, "missing_candles": 0,
+            "older_exit_suppression": 0, "already_processed_bar": 0,
+            "signal_not_ready": 0, "no_signal": 0, "calm_market_block": 0,
+            "paused_or_paper_disabled": 0, "signal_not_yet_closed": 0,
+            "stale_signal": 0, "next_candle_missing": 0, "candle_gap": 0,
+            "gap_invalidated": 0, "minimum_qty": 0, "opened": 0,
+            "max_new_entries_per_run_zero": 0,
+        }
+        entry_decisions: list[dict[str, Any]] = []
+        entry_limit_reached = False
+
+        def record_entry_decision(
+            symbol: str, side: Optional[str], bar_start_ms: Optional[int],
+            reason: str, detail: Optional[dict[str, Any]] = None,
+        ) -> None:
+            entry_path_counts[reason] = int(entry_path_counts.get(reason, 0)) + 1
+            if len(entry_decisions) < 100:
+                row = {
+                    "symbol": symbol, "side": side,
+                    "bar_start_ms": bar_start_ms, "decision": reason,
+                }
+                if isinstance(detail, dict):
+                    row.update(detail)
+                entry_decisions.append(row)
+""",
+        "Entry path counters and recorder",
+    )
     if 'read_bool_env("CALM_MARKET_FILTER_ENABLED", False)' not in source:
         raise RuntimeError("Pine-parity Calm default not applied")
     if "elif not monitor_only and signals:" not in source:
