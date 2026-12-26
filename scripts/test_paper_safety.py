@@ -23,7 +23,11 @@ for token in forbidden_paper:
     if token in PAPER:
         raise SystemExit("[FAIL] Paper engine contains exchange execution dependency: " + token)
 if "calm_market_filter_enabled" not in PAPER or '"25.0"' not in PAPER or '"10.0"' not in PAPER:
-    raise SystemExit("[FAIL] Default BTC Calm Market thresholds are missing.")
+    raise SystemExit("[FAIL] Optional BTC Calm Market thresholds are missing.")
+if 'read_bool_env("calm_market_filter_enabled", false)' not in PAPER:
+    raise SystemExit("[FAIL] The protected engine default does not match Pine's no-global-Calm entry rules.")
+if "elif not monitor_only and signals:" not in PAPER:
+    raise SystemExit("[FAIL] Calm Market block notifications are not conditional on actual Pine signals.")
 if "calm_filter.get(\"allowed\") is not true" not in PAPER:
     raise SystemExit("[FAIL] Calm Market gate is not fail-closed for new entries.")
 if PAPER.find("# Manage existing paper positions first") > PAPER.find('if calm_filter.get("allowed") is not true'):

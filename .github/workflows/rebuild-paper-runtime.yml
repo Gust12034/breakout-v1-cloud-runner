@@ -13,6 +13,8 @@ on:
       - "scripts/test_paper_control_plane.py"
       - "scripts/rebuild_paper_runtime.py"
       - "scripts/test_paper_safety.py"
+      - "scripts/apply_paper_runner_patch.py"
+      - "scripts/historical_pine_audit.py"
       - "scripts/test_workflow_safety.py"
       - "scripts/test_apps_script.js"
       - "scripts/three_pass_review.py"
@@ -81,6 +83,11 @@ jobs:
             exit 1
           fi
 
+      - name: Apply Pine-parity defaults to decrypted paper engine
+        run: |
+          python scripts/apply_paper_runner_patch.py \
+            --source "$RUNNER_TEMP/protected_source/paper_runner.py"
+
       - name: Inject internal paper engine and re-encrypt runtime
         env:
           BOT_BUNDLE_PASSPHRASE: ${{ secrets.BOT_BUNDLE_PASSPHRASE }}
@@ -111,6 +118,15 @@ jobs:
 
       - name: Install runtime dependencies
         run: python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/paper-runtime/requirements.txt"
+
+      - name: Replay BTC/SOL historical Pine signals (diagnostic only)
+        continue-on-error: true
+        run: |
+          python scripts/historical_pine_audit.py \
+            --runtime-root "$RUNNER_TEMP/paper-runtime" \
+            --start 2026-11-01T00:00:00Z \
+            --end 2026-12-27T00:00:00Z \
+            --targets 2026-12-15,2026-12-19,2026-12-22
 
       - name: Compile wrappers and run the complete offline test suite
         working-directory: ${{ runner.temp }}/paper-runtime
