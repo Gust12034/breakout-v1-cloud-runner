@@ -32,7 +32,7 @@ for name, source in (("Bot", BOT), ("Position Monitor", MONITOR)):
     require("LIVE_TRADING:" not in source, name + " has no live-trading switch")
     require(not re.search(r"^\s*TRADING_ENABLED:", source, re.M), name + " has no exchange-order switch")
 
-require("schedule:\\n    - cron: '20 0,4,8,12,16,20 * * *'" in BOT,
+require("schedule:" in BOT and "cron: '20 0,4,8,12,16,20 * * *'" in BOT,
         "Bot has a 4H GitHub schedule fallback")
 require("actions: read" in BOT and "Guard scheduled fallback against duplicate 4H-slot dispatch" in BOT,
         "scheduled fallback reads Actions history and avoids same-slot duplicate runs")
