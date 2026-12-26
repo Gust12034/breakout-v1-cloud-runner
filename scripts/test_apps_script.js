@@ -195,10 +195,14 @@ const noSignalSnapshot = {
   paper_trading_enabled: true, paused: false, new_entries_allowed: true,
   entry_diagnostics: {
     raw_signal_count: 0, paper_eligible_signal_count: 0, blocked_signals_count: 0,
-    calm_market_blocked_signals_count: 0, new_entries_this_run: 0
+    calm_market_blocked_signals_count: 0, new_entries_this_run: 0,
+    max_new_entries_per_run: 4, entry_limit_reached: false,
+    entry_path_counts: {calm_market_block:0, already_processed_bar:0, stale_signal:0,
+      next_candle_missing:0, candle_gap:0, gap_invalidated:0, minimum_qty:0,
+      existing_position:0, opened:0}
   },
   market_scan: { requested_count: 100, analyzed_count: 100, error_count: 0 },
-  calm_market_filter: { enabled: false, ready: true, allowed: true, reason: 'disabled' }
+  calm_market_filter: { enabled: true, ready: true, allowed: false, reason: 'BTC_daily_ADX_at_or_above_threshold' }
 };
 const noSignalMessage = context.buildReportNotification_([
   { kind: 'calm_market_filter_blocked', message: 'MISLEADING CALM BLOCK' },
@@ -208,7 +212,8 @@ const noSignalMessage = context.buildReportNotification_([
 assert.ok(!noSignalMessage.includes('MISLEADING CALM BLOCK'), 'do not claim Calm blocked entries when no actual signal was blocked');
 assert.ok(noSignalMessage.includes('سیگنال خام مطابق Pine: 0'), 'report must expose the raw Pine signal count');
 assert.ok(noSignalMessage.includes('هیچ سیگنال خامی'), 'report must explain a zero-signal run');
-assert.ok(noSignalMessage.includes('خاموش (هم‌راستا با شروط Pine)'), 'report must show the actual Calm gate state');
+assert.ok(noSignalMessage.includes('مسدود'), 'report must show the active Calm gate state');
+assert.ok(noSignalMessage.includes('جزئیات مسیر ورود'), 'report must show the entry-path diagnostic summary');
 
 const blockedSignalSnapshot = {
   ...noSignalSnapshot,
