@@ -769,8 +769,10 @@ function buildReportNotification_(events, snapshot) {
       ['Calm', 'calm_market_block'], ['قبلاً پردازش‌شده', 'already_processed_bar'],
       ['سیگنال قدیمی', 'stale_signal'], ['کندل بعدی موجود نیست', 'next_candle_missing'],
       ['شکاف داده', 'candle_gap'], ['گپ نامعتبر', 'gap_invalidated'],
-      ['حداقل حجم', 'minimum_qty'], ['پوزیشن قبلی باز', 'existing_position'],
-      ['ورود موفق', 'opened']
+      ['حداقل حجم', 'minimum_qty'], ['حداقل ارزش اسمی', 'below_minimum_notional'],
+      ['سقف پوزیشن', 'max_open_positions_reached'], ['بودجه ریسک', 'portfolio_risk_budget_exhausted'],
+      ['بودجه ارزش اسمی', 'portfolio_notional_budget_exhausted'],
+      ['پوزیشن قبلی باز', 'existing_position'], ['ورود موفق', 'opened']
     ];
     const pathSummary = pathKeys
       .map(function(item) { return item[0] + '=' + String(Number(pathCounts[item[1]] || 0)); })

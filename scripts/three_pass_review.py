@@ -100,6 +100,9 @@ def run(root: Path) -> None:
     require('"entry_path_counts": entry_path_counts' in paper_text
             and '"entry_decisions": entry_decisions' in paper_text,
             "Pass 2: final snapshots expose entry-gate counters and per-signal decisions.")
+    for sizing_gate in ("max_open_positions_reached", "portfolio_risk_budget_exhausted",
+                        "portfolio_notional_budget_exhausted", "below_minimum_notional"):
+        require(sizing_gate in paper_text, "Pass 2: sizing rejection reason is tracked: " + sizing_gate)
     require("start + interval_ms > current_ms" in paper_text,
             "Pass 2: unfinished 4H/daily candles are excluded from strategy evaluation.")
     require("next_row[\"open\"]" in paper_text or "next_row['open']" in paper_text,

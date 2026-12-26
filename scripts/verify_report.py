@@ -226,6 +226,8 @@ def main() -> int:
                 "calm_market_block", "paused_or_paper_disabled",
                 "signal_not_yet_closed", "stale_signal", "next_candle_missing",
                 "candle_gap", "gap_invalidated", "minimum_qty", "opened",
+                "max_open_positions_reached", "portfolio_risk_budget_exhausted",
+                "portfolio_notional_budget_exhausted", "below_minimum_notional",
                 "max_new_entries_per_run_zero",
             )
             print("[ENTRY PATH] " + "; ".join(
@@ -239,6 +241,8 @@ def main() -> int:
                     "already_processed_bar", "calm_market_block", "paused_or_paper_disabled",
                     "signal_not_yet_closed", "stale_signal", "next_candle_missing",
                     "candle_gap", "gap_invalidated", "minimum_qty", "older_exit_suppression",
+                    "max_open_positions_reached", "portfolio_risk_budget_exhausted",
+                    "portfolio_notional_budget_exhausted", "below_minimum_notional",
                     "existing_position",
                 )
                 if not any(as_int(path_counts.get(key)) > 0 for key in reasons):

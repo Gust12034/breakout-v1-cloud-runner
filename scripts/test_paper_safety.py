@@ -28,6 +28,10 @@ if 'read_bool_env("calm_market_filter_enabled", true)' not in PAPER:
     raise SystemExit("[FAIL] The protected engine default must keep the requested Calm Market gate enabled.")
 if '"entry_path_counts"' not in PAPER or "def record_entry_decision(" not in PAPER:
     raise SystemExit("[FAIL] Detailed entry-path diagnostics are missing from the protected engine.")
+for sizing_gate in ("max_open_positions_reached", "portfolio_risk_budget_exhausted",
+                    "portfolio_notional_budget_exhausted", "below_minimum_notional"):
+    if sizing_gate not in PAPER:
+        raise SystemExit("[FAIL] Sizing-gate diagnostics missing: " + sizing_gate)
 if "elif not monitor_only and signals:" not in PAPER:
     raise SystemExit("[FAIL] Calm Market block notifications are not conditional on actual Pine signals.")
 if "def may_reenter_after_exit(" not in PAPER:
