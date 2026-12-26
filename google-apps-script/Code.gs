@@ -763,6 +763,21 @@ function buildReportNotification_(events, snapshot) {
       ' | Paper فعال: ' + (snapshot.paper_trading_enabled === true ? 'بله' : 'خیر') +
       ' | Pause: ' + (snapshot.paused === true ? 'بله' : 'خیر'));
     lines.push('ورودی بازشده در این اجرا: ' + newEntries);
+    const pathCounts = diagnostics.entry_path_counts && typeof diagnostics.entry_path_counts === 'object'
+      ? diagnostics.entry_path_counts : {};
+    const pathKeys = [
+      ['Calm', 'calm_market_block'], ['قبلاً پردازش‌شده', 'already_processed_bar'],
+      ['سیگنال قدیمی', 'stale_signal'], ['کندل بعدی موجود نیست', 'next_candle_missing'],
+      ['شکاف داده', 'candle_gap'], ['گپ نامعتبر', 'gap_invalidated'],
+      ['حداقل حجم', 'minimum_qty'], ['پوزیشن قبلی باز', 'existing_position'],
+      ['ورود موفق', 'opened']
+    ];
+    const pathSummary = pathKeys
+      .map(function(item) { return item[0] + '=' + String(Number(pathCounts[item[1]] || 0)); })
+      .join(' | ');
+    lines.push('جزئیات مسیر ورود: ' + pathSummary);
+    lines.push('سقف ورود این اجرا: ' + String(diagnostics.max_new_entries_per_run || 0) +
+      ' | رسیدن به سقف: ' + (diagnostics.entry_limit_reached === true ? 'بله' : 'خیر'));
     if (rawSignals === 0) {
       lines.push('در این اجرا هیچ سیگنال خامی مطابق شروط ورود Pine تولید نشد؛ بنابراین فیلتر Calm سیگنالی را مسدود نکرد.');
     } else if (calmBlocked > 0) {
