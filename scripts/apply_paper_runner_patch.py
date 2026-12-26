@@ -16,9 +16,9 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
 def patch_engine(source: str) -> str:
     calm_on = 'calm_filter_enabled = read_bool_env("CALM_MARKET_FILTER_ENABLED", True)'
     calm_off = 'calm_filter_enabled = read_bool_env("CALM_MARKET_FILTER_ENABLED", False)'
-    if calm_on in source:
-        source = replace_once(source, calm_on, calm_off, "Calm default")
-    elif calm_off not in source:
+    if calm_off in source:
+        source = replace_once(source, calm_off, calm_on, "Calm default")
+    elif calm_on not in source:
         raise RuntimeError("Calm default: expected legacy ON or Pine-parity OFF")
 
     old_event = '''        if not monitor_only:
