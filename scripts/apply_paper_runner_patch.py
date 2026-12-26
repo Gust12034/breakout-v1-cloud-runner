@@ -438,6 +438,33 @@ def patch_tests(source: str) -> str:
         self.assertAlmostEqual(sol["risk_budget_usdt"], 650.0)
         self.assertGreaterEqual(btc["actual_notional_usdt"], 5.0)
         self.assertGreaterEqual(sol["actual_notional_usdt"], 5.0)
+
+    def test_max_open_positions_exhausts_capacity_separately_from_min_qty(self):
+        settings = {
+            "max_open_positions": 1,
+            "portfolio_risk_pct": 6.5,
+            "portfolio_max_notional_x": 9.0,
+        }
+        existing = {"BTCUSDT": {
+            "side": "Buy", "qty": 1.0, "entry_price": 100.0,
+            "trail": 100.0,
+        }}
+        result = paper_position_size(10_000.0, existing, "Buy", 100.0, 95.0, settings)
+        self.assertEqual(result["qty"], 0.0)
+        self.assertEqual(result["risk_budget_usdt"], 0.0)
+        self.assertEqual(result["notional_budget_usdt"], 0.0)
+
+    def test_minimum_notional_rejection_keeps_positive_budgets(self):
+        settings = {
+            "max_open_positions": 7,
+            "portfolio_risk_pct": 45.5,
+            "portfolio_max_notional_x": 9.0,
+        }
+        result = paper_position_size(5.0, {}, "Buy", 100.0, 95.0, settings)
+        self.assertEqual(result["qty"], 0.0)
+        self.assertGreater(result["risk_budget_usdt"], 0.0)
+        self.assertGreater(result["notional_budget_usdt"], 0.0)
+        self.assertEqual(result["actual_notional_usdt"], 0.0)
 '''
     source = replace_once(source, anchor, tests + risk_test + anchor, "Same-bar re-entry and 6.5% risk tests")
     compile(source, "test_paper_runner.py", "exec")
